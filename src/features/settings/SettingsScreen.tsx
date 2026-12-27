@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ArrowLeft,
   Bell,
   ChevronRight,
   Download,
@@ -51,6 +52,7 @@ interface SettingsScreenProps {
   onSignOut: () => void;
   onDownloadAndroidZip: () => Promise<void>;
   onOpenMenu: () => void;
+  onBack?: () => void;
   notificationPermission: NotificationPermission | 'unsupported';
 }
 
@@ -65,6 +67,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onSignOut,
   onDownloadAndroidZip,
   onOpenMenu,
+  onBack,
   notificationPermission,
 }) => {
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
@@ -142,16 +145,28 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   };
 
   return (
-    <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-32 animate-page-enter">
+    <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-16 animate-page-enter">
       <header className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl sm:text-[28px] font-extrabold tracking-tight">
-          {strings.settingsTitle}
-        </h1>
+        <div className="flex items-center gap-3 min-w-0">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label={strings.navHome}
+              className="w-11 h-11 rounded-2xl app-card border flex items-center justify-center soft-3d-card cursor-pointer helper-press shrink-0"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          )}
+          <h1 className="text-2xl sm:text-[28px] font-extrabold tracking-tight truncate">
+            {strings.settingsTitle}
+          </h1>
+        </div>
         <button
           type="button"
           onClick={onOpenMenu}
           aria-label={strings.menuTitle}
-          className="w-11 h-11 rounded-2xl app-card border flex items-center justify-center soft-3d-card cursor-pointer helper-press"
+          className="w-11 h-11 rounded-2xl app-card border flex items-center justify-center soft-3d-card cursor-pointer helper-press shrink-0"
         >
           <Menu className="w-5 h-5" />
         </button>
@@ -288,7 +303,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   <div className="text-xs app-muted">{strings.defaultQualityHint}</div>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 p-1 rounded-2xl app-surface-bg border border-[var(--app-border)] overflow-x-auto">
+              <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-2xl app-surface-bg border border-[var(--app-border)]">
                 {QUALITY_OPTIONS.map((opt) => (
                   <button
                     key={opt.id}

@@ -1000,12 +1000,13 @@ export default function App() {
             onSignOut={handleSignOut}
             onDownloadAndroidZip={handleDownloadAndroidZip}
             onOpenMenu={() => setMenuOpen(true)}
+            onBack={() => setActiveTab('home')}
             notificationPermission={notificationPermission}
           />
         )}
       </main>
 
-      {!launchedApp && (
+      {!launchedApp && activeTab !== 'settings' && (
         <FloatingPillBottomBar
           activeTab={activeTab}
           onSelect={setActiveTab}
