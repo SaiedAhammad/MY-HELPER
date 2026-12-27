@@ -33,13 +33,34 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Set up Android SDK (runner built-in)
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Using ANDROID_HOME=$SDK_ROOT"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK_ROOT" > android-project/local.properties
+          SDKMANAGER=""
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          elif [ -x "$SDK_ROOT/tools/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/tools/bin/sdkmanager"
+          fi
+          if [ -n "$SDKMANAGER" ]; then
+            set +o pipefail
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            set -o pipefail
+            if [ ! -d "$SDK_ROOT/platforms/android-35" ] || [ ! -d "$SDK_ROOT/build-tools/35.0.0" ]; then
+              "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+            fi
+          fi
+          ls -la "$SDK_ROOT/platforms" || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+          cache-disabled: true
 
       - name: Ensure robot icon exists in Android resources
         run: |
@@ -47,6 +68,7 @@ jobs:
           if [ ! -f android-project/app/src/main/res/drawable-nodpi/robot_helper.jpg ]; then
             cp src/assets/images/my_helper_robot_icon_*.jpg android-project/app/src/main/res/drawable-nodpi/robot_helper.jpg
           fi
+          ls -lh android-project/app/src/main/res/drawable-nodpi/robot_helper.jpg
 
       - name: Prepare optional signing keystore
         id: signing
@@ -90,14 +112,14 @@ jobs:
               -PgithubRepo="${{ github.repository }}" \
               -PversionCode="${{ steps.meta.outputs.version_code }}" \
               -PversionName="${{ steps.meta.outputs.version_name }}" \
-              --no-daemon
+              --stacktrace --no-daemon
             cp app/build/outputs/apk/release/app-release.apk ../MyHelper-latest.apk
           else
             gradle assembleDebug \
               -PgithubRepo="${{ github.repository }}" \
               -PversionCode="${{ steps.meta.outputs.version_code }}" \
               -PversionName="${{ steps.meta.outputs.version_name }}" \
-              --no-daemon
+              --stacktrace --no-daemon
             cp app/build/outputs/apk/debug/app-debug.apk ../MyHelper-latest.apk
           fi
           cp ../MyHelper-latest.apk "../MyHelper-${{ steps.meta.outputs.tag }}.apk"
