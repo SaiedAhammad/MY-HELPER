@@ -293,7 +293,7 @@ class DownloadForegroundService : Service() {
                         return@use
                     }
 
-                    val savedUri = saveToDownloads(partFile, fileName, mime, item.folder)
+                    val (savedUri, savedFolder) = saveToMediaOrDownloads(partFile, fileName, mime, item.folder)
                     partFile.delete()
 
                     db.downloadDao().upsert(
@@ -306,6 +306,7 @@ class DownloadForegroundService : Service() {
                             totalBytes = downloaded,
                             speedBps = 0L,
                             localUri = savedUri?.toString(),
+                            folder = savedFolder,
                             completedAt = System.currentTimeMillis()
                         )
                     )
@@ -408,7 +409,7 @@ class DownloadForegroundService : Service() {
         val fileSize = resultFile.length()
         val fileType = FormatUtils.classifyFileType(mime, fileName)
 
-        val savedUri = saveToDownloads(resultFile, fileName, mime, item.folder)
+        val (savedUri, savedFolder) = saveToMediaOrDownloads(resultFile, fileName, mime, item.folder)
         outputDir.deleteRecursively()
         requestedQualities.remove(item.id)
 
@@ -422,6 +423,7 @@ class DownloadForegroundService : Service() {
                 totalBytes = fileSize,
                 speedBps = 0L,
                 localUri = savedUri?.toString(),
+                folder = savedFolder,
                 errorMessage = null,
                 completedAt = System.currentTimeMillis()
             )
@@ -433,36 +435,92 @@ class DownloadForegroundService : Service() {
         }
     }
 
-    private fun saveToDownloads(source: File, fileName: String, mimeType: String, folder: String): Uri? {
-        val relativePath = if (folder.startsWith("Downloads/")) {
-            Environment.DIRECTORY_DOWNLOADS + "/" + folder.removePrefix("Downloads/")
-        } else {
-            Environment.DIRECTORY_DOWNLOADS + "/MyHelper"
+    private fun saveToMediaOrDownloads(
+        source: File,
+        fileName: String,
+        mimeType: String,
+        preferredFolder: String
+    ): Pair<Uri?, String> {
+        val lowerMime = mimeType.lowercase()
+        val subFolder = preferredFolder
+            .removePrefix("Downloads/")
+            .removePrefix("Movies/")
+            .removePrefix("Pictures/")
+            .removePrefix("Music/")
+            .trim('/')
+            .ifBlank { "MyHelper" }
+
+        val (dirType, collectionUri, folderLabel) = when {
+            lowerMime.startsWith("video/") -> Triple(
+                Environment.DIRECTORY_MOVIES,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else null,
+                "Movies/$subFolder"
+            )
+            lowerMime.startsWith("image/") -> Triple(
+                Environment.DIRECTORY_PICTURES,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.Images.Media.EXTERNAL_CONTENT_URI else null,
+                "Pictures/$subFolder"
+            )
+            lowerMime.startsWith("audio/") -> Triple(
+                Environment.DIRECTORY_MUSIC,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.Audio.Media.EXTERNAL_CONTENT_URI else null,
+                "Music/$subFolder"
+            )
+            else -> Triple(
+                Environment.DIRECTORY_DOWNLOADS,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.Downloads.EXTERNAL_CONTENT_URI else null,
+                "Downloads/$subFolder"
+            )
         }
 
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                put(MediaStore.Downloads.MIME_TYPE, mimeType)
-                put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
-                put(MediaStore.Downloads.IS_PENDING, 1)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val primaryUri = insertMediaStoreFile(source, fileName, mimeType, collectionUri!!, "$dirType/$subFolder")
+            if (primaryUri != null) {
+                return primaryUri to folderLabel
             }
-            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+            // Fallback to Downloads if OEM MediaStore rejects a specific container format
+            val fallbackUri = insertMediaStoreFile(
+                source,
+                fileName,
+                mimeType,
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                "${Environment.DIRECTORY_DOWNLOADS}/$subFolder"
+            )
+            return fallbackUri to "Downloads/$subFolder"
+        }
+
+        val targetDir = File(Environment.getExternalStoragePublicDirectory(dirType), subFolder)
+        targetDir.mkdirs()
+        val dest = File(targetDir, fileName)
+        source.copyTo(dest, overwrite = true)
+        MediaScannerConnection.scanFile(this, arrayOf(dest.absolutePath), arrayOf(mimeType), null)
+        return Uri.fromFile(dest) to folderLabel
+    }
+
+    private fun insertMediaStoreFile(
+        source: File,
+        fileName: String,
+        mimeType: String,
+        collectionUri: Uri,
+        relativePath: String
+    ): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return runCatching {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(collectionUri, values) ?: return null
             contentResolver.openOutputStream(uri)?.use { out ->
                 source.inputStream().use { input -> input.copyTo(out) }
-            }
+            } ?: return null
             values.clear()
-            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             contentResolver.update(uri, values, null, null)
             uri
-        } else {
-            val targetDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "MyHelper")
-            targetDir.mkdirs()
-            val dest = File(targetDir, fileName)
-            source.copyTo(dest, overwrite = true)
-            MediaScannerConnection.scanFile(this, arrayOf(dest.absolutePath), arrayOf(mimeType), null)
-            Uri.fromFile(dest)
-        }
+        }.getOrNull()
     }
 
     private fun resolveFileName(
