@@ -2,8 +2,11 @@
     <string name="app_name">মাই হেলপার</string>
     <string name="nav_home">হোম</string>
     <string name="nav_downloads">ডাউনলোড</string>
+    <string name="nav_ai_hub">AI Hub</string>
     <string name="nav_my_apps">আমার অ্যাপ</string>
     <string name="nav_settings">সেটিংস</string>
+    <string name="menu_title">মেনু</string>
+    <string name="back_label">ফিরুন</string>
 
     <string name="link_placeholder">সরাসরি ফাইল বা ছবির লিংক পেস্ট করুন…</string>
     <string name="paste">পেস্ট</string>
@@ -21,12 +24,17 @@
 
     <string name="live_speed">গতি</string>
     <string name="ready_to_download">ডাউনলোডের জন্য প্রস্তুত</string>
-    <string name="tools_title">টুলস</string>
-    <string name="tool_downloads_sub">চলমান ও সংরক্ষিত ফাইল</string>
-    <string name="tool_my_apps_sub">ফুল স্ক্রিন ওয়েব শর্টকাট</string>
-    <string name="tool_add_app">অ্যাপ যোগ করুন</string>
-    <string name="tool_add_app_sub">ওয়েবসাইটকে আইকন বানান</string>
-    <string name="tool_settings_sub">ভাষা, থিম ও সীমা</string>
+    <string name="quality_label">কোয়ালিটি</string>
+    <string name="default_quality">ডিফল্ট কোয়ালিটি</string>
+    <string name="quality_best">অরিজিনাল</string>
+    <string name="quality_8k">8K</string>
+    <string name="quality_4k">4K</string>
+    <string name="quality_1080p">1080p</string>
+    <string name="quality_720p">720p</string>
+    <string name="quality_480p">480p</string>
+    <string name="quality_audio">অডিও</string>
+
+    <string name="tool_add_app">অ্যাপ যোগ</string>
     <string name="invalid_url">সঠিক http:// বা https:// লিংক দিন।</string>
     <string name="wifi_only_blocked">শুধু ওয়াই-ফাই চালু আছে। আগে ওয়াই-ফাই সংযোগ দিন।</string>
 
@@ -47,12 +55,24 @@
     <string name="status_completed">সম্পন্ন</string>
     <string name="status_failed">ব্যর্থ</string>
 
+    <string name="ai_hub_subtitle">অ্যাপের ভেতরেই লগইন সেভ রেখে AI ব্যবহার করুন।</string>
+    <string name="ai_add_btn">AI যোগ</string>
+    <string name="ai_add_modal_title">নতুন AI যোগ করুন</string>
+    <string name="ai_name_label">AI-এর নাম</string>
+    <string name="ai_remove_title">AI মুছবেন?</string>
+    <string name="ai_remove_body">এই কাস্টম AI-টি AI Hub থেকে মুছে যাবে।</string>
+    <string name="ai_logout">লগ আউট</string>
+    <string name="ai_logged_out_toast">লগ আউট করা হয়েছে</string>
+
     <string name="empty_apps_title">এখনো কোনো অ্যাপ নেই</string>
     <string name="empty_apps_body">ওয়েবসাইটের লিংক ও নাম দিলে সেটি ফুল স্ক্রিন আইকন হয়ে যাবে।</string>
     <string name="app_name_label">অ্যাপের নাম</string>
     <string name="app_url_label">ওয়েবসাইট লিংক</string>
     <string name="add_to_home_screen">হোম স্ক্রিনে যোগ করুন</string>
     <string name="save_image">ছবি সেভ করুন</string>
+    <string name="webview_exit">বের হন</string>
+    <string name="webview_reload">রিলোড</string>
+    <string name="open_in_browser">ব্রাউজারে খুলুন</string>
 
     <string name="section_general">সাধারণ</string>
     <string name="section_downloads">ডাউনলোড</string>

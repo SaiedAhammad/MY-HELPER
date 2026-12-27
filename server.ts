@@ -468,14 +468,22 @@ async function startServer() {
       const zip = new JSZip();
       await addDirectoryToZip(zip, projectDir, 'MyHelper');
 
-      // Include the edited robot icon (Apple logo removed) directly inside drawable-nodpi
+      // Include the HD standing & working sitting robot icons directly inside drawable-nodpi
       const robotImg = path.resolve(
         process.cwd(),
-        'src/assets/images/my_helper_robot_icon_1798392667756.jpg'
+        'src/assets/images/my_helper_icon_hd_1798397656981.jpg'
       );
       if (fs.existsSync(robotImg)) {
         const imgBuf = await fs.promises.readFile(robotImg);
         zip.file('MyHelper/app/src/main/res/drawable-nodpi/robot_helper.jpg', imgBuf);
+      }
+      const robotWorkingImg = path.resolve(
+        process.cwd(),
+        'src/assets/images/robot_working_hd_1798397891070.jpg'
+      );
+      if (fs.existsSync(robotWorkingImg)) {
+        const workBuf = await fs.promises.readFile(robotWorkingImg);
+        zip.file('MyHelper/app/src/main/res/drawable-nodpi/robot_helper_working.jpg', workBuf);
       }
 
       const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });

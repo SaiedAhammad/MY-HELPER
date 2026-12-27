@@ -62,13 +62,16 @@ jobs:
           gradle-version: '8.10.2'
           cache-disabled: true
 
-      - name: Ensure robot icon exists in Android resources
+      - name: Ensure robot icons exist in Android resources
         run: |
           mkdir -p android-project/app/src/main/res/drawable-nodpi
           if [ ! -f android-project/app/src/main/res/drawable-nodpi/robot_helper.jpg ]; then
-            cp src/assets/images/my_helper_robot_icon_*.jpg android-project/app/src/main/res/drawable-nodpi/robot_helper.jpg
+            cp src/assets/images/my_helper_icon_hd_*.jpg android-project/app/src/main/res/drawable-nodpi/robot_helper.jpg
           fi
-          ls -lh android-project/app/src/main/res/drawable-nodpi/robot_helper.jpg
+          if [ ! -f android-project/app/src/main/res/drawable-nodpi/robot_helper_working.jpg ]; then
+            cp src/assets/images/robot_working_hd_*.jpg android-project/app/src/main/res/drawable-nodpi/robot_helper_working.jpg
+          fi
+          ls -lh android-project/app/src/main/res/drawable-nodpi/
 
       - name: Prepare optional signing keystore
         id: signing

@@ -1,6 +1,7 @@
 package com.myhelper.app.feature.myapps
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,6 +9,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,17 +18,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -40,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import coil.compose.SubcomposeAsyncImage
 import com.myhelper.app.MainActivity
 import com.myhelper.app.R
 import com.myhelper.app.core.data.WebAppEntity
@@ -61,6 +68,7 @@ fun MyAppsScreen(
     onAddOrUpdate: (WebAppEntity) -> Unit,
     onDelete: (String) -> Unit,
     onLaunch: (WebAppEntity) -> Unit,
+    onOpenMenu: () -> Unit,
     openAddDialogInitially: Boolean = false
 ) {
     val context = LocalContext.current
@@ -74,7 +82,7 @@ fun MyAppsScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .padding(horizontal = 20.dp)
-            .padding(top = 16.dp)
+            .padding(top = 14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -85,16 +93,36 @@ fun MyAppsScreen(
                 text = stringResource(R.string.nav_my_apps),
                 fontSize = 26.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onBackground
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f)
             )
-            Button(onClick = {
-                editing = null
-                nameInput = ""
-                urlInput = ""
-                showDialog = true
-            }) {
-                Icon(Icons.Rounded.Add, contentDescription = null)
-                Text(stringResource(R.string.tool_add_app))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        editing = null
+                        nameInput = ""
+                        urlInput = ""
+                        showDialog = true
+                    },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.tool_add_app), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                IconButton(
+                    onClick = onOpenMenu,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                ) {
+                    Icon(Icons.Rounded.Menu, contentDescription = stringResource(R.string.menu_title))
+                }
             }
         }
 
@@ -121,10 +149,17 @@ fun MyAppsScreen(
                 columns = GridCells.Fixed(3),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 124.dp)
+                contentPadding = PaddingValues(bottom = 148.dp)
             ) {
                 items(apps, key = { it.id }) { app ->
                     var menuExpanded by remember { mutableStateOf(false) }
+                    val host = runCatching {
+                        Uri.parse(app.url).host?.removePrefix("www.").orEmpty()
+                    }.getOrDefault("")
+                    val logoUrl = if (host.isNotBlank()) {
+                        "https://www.google.com/s2/favicons?domain=${Uri.encode(host)}&sz=128"
+                    } else ""
+
                     Box {
                         Column(
                             modifier = Modifier
@@ -143,18 +178,51 @@ fun MyAppsScreen(
                                 modifier = Modifier
                                     .size(56.dp)
                                     .clip(RoundedCornerShape(18.dp))
-                                    .background(Color(app.colorHex)),
+                                    .background(if (logoUrl.isNotBlank()) Color.White else Color(app.colorHex))
+                                    .border(1.dp, Color(0x14000000), RoundedCornerShape(18.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = app.name.take(1).uppercase(),
-                                    color = Color.White,
-                                    fontSize = 22.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
+                                if (logoUrl.isNotBlank()) {
+                                    SubcomposeAsyncImage(
+                                        model = logoUrl,
+                                        contentDescription = app.name,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(8.dp),
+                                        error = {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(Color(app.colorHex)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = app.name.take(1).uppercase(),
+                                                    color = Color.White,
+                                                    fontSize = 22.sp,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                )
+                                            }
+                                        }
+                                    )
+                                } else {
+                                    Text(
+                                        text = app.name.take(1).uppercase(),
+                                        color = Color.White,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
                             }
                             Spacer(Modifier.height(8.dp))
-                            Text(app.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                app.name,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
 
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {

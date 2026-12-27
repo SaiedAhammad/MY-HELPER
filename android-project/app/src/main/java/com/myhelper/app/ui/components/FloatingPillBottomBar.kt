@@ -22,14 +22,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,20 +57,21 @@ enum class HelperTab(
 ) {
     Home(R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home),
     Downloads(R.string.nav_downloads, Icons.Filled.Download, Icons.Outlined.Download),
-    MyApps(R.string.nav_my_apps, Icons.Filled.GridView, Icons.Outlined.GridView),
-    Settings(R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings)
+    AiHub(R.string.nav_ai_hub, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
+    MyApps(R.string.nav_my_apps, Icons.Filled.GridView, Icons.Outlined.GridView)
 }
 
 @Composable
 fun FloatingPillBottomBar(
-    selectedTab: HelperTab,
+    activeRoute: String,
     onSelect: (HelperTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val surfaceColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+    val surfaceColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f)
+    val borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
     val accent = MaterialTheme.colorScheme.primary
-    val inactive = MaterialTheme.colorScheme.onSurfaceVariant
+    val inactive = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
 
     Box(
         modifier = modifier
@@ -80,25 +81,30 @@ fun FloatingPillBottomBar(
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth(0.80f)
+                .fillMaxWidth(0.84f)
                 .height(74.dp)
-                .shadow(18.dp, RoundedCornerShape(37.dp), ambientColor = Color.Black.copy(alpha = 0.35f))
+                .shadow(
+                    elevation = 20.dp,
+                    shape = RoundedCornerShape(37.dp),
+                    ambientColor = Color.Black.copy(alpha = 0.35f),
+                    spotColor = Color.Black.copy(alpha = 0.35f)
+                )
                 .clip(RoundedCornerShape(37.dp))
                 .background(surfaceColor)
-                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(37.dp))
+                .border(1.dp, borderColor, RoundedCornerShape(37.dp))
                 .padding(horizontal = 10.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
             HelperTab.entries.forEach { tab ->
-                val isSelected = tab == selectedTab
+                val isSelected = activeRoute == tab.name
                 val tint by animateColorAsState(
                     targetValue = if (isSelected) accent else inactive,
                     animationSpec = tween(180),
                     label = "tabTint"
                 )
                 val iconScale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.08f else 1f,
+                    targetValue = if (isSelected) 1.1f else 1f,
                     animationSpec = tween(180),
                     label = "tabScale"
                 )
@@ -142,7 +148,7 @@ fun FloatingPillBottomBar(
                         text = stringResource(tab.labelRes),
                         color = tint,
                         fontSize = 11.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                         maxLines = 1
                     )
                 }

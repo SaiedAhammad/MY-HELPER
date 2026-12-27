@@ -4,10 +4,10 @@ import {
   DownloadItem,
   DownloadQuality,
   QUALITY_OPTIONS,
-  ROBOT_ICON_PATH,
 } from '../../types/app';
 import { getQualityLabel, StringResources } from '../../i18n/strings';
 import { CircularDownloadButton } from '../../components/CircularDownloadButton';
+import { RobotAvatar } from '../../components/RobotAvatar';
 import { formatBytes, formatSpeed } from '../../utils/format';
 
 interface HomeScreenProps {
@@ -83,13 +83,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* Clean Header: Robot + Name on left, Settings + Hamburger Menu on right */}
       <header className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-11 h-11 rounded-2xl overflow-hidden shrink-0 ring-1 ring-[#16224A]/10 dark:ring-[#7FF0E8]/35 shadow-lg">
-            <img
-              src={ROBOT_ICON_PATH}
-              alt={strings.appName}
-              className="w-full h-full object-cover"
-            />
-          </div>
+          <RobotAvatar
+            alt={strings.appName}
+            isWorking={activeCount > 0 || queuedCount > 0 || orbMode === 'downloading'}
+            className="w-11 h-11 rounded-2xl"
+          />
           <h1 className="text-2xl sm:text-[26px] font-extrabold tracking-tight truncate">
             {strings.appName}
           </h1>

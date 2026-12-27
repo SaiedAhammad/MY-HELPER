@@ -17,7 +17,8 @@ data class UserSettings(
     val downloadFolder: String = "Downloads/MyHelper",
     val wifiOnly: Boolean = false,
     val maxSimultaneous: Int = 2,
-    val notificationsEnabled: Boolean = true
+    val notificationsEnabled: Boolean = true,
+    val defaultQuality: String = "best"
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -28,6 +29,7 @@ class SettingsDataStore(private val context: Context) {
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")
         val MAX_SIMULTANEOUS = intPreferencesKey("max_simultaneous")
         val NOTIFICATIONS = booleanPreferencesKey("notifications_enabled")
+        val DEFAULT_QUALITY = stringPreferencesKey("default_quality")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -37,7 +39,8 @@ class SettingsDataStore(private val context: Context) {
             downloadFolder = prefs[Keys.DOWNLOAD_FOLDER] ?: "Downloads/MyHelper",
             wifiOnly = prefs[Keys.WIFI_ONLY] ?: false,
             maxSimultaneous = (prefs[Keys.MAX_SIMULTANEOUS] ?: 2).coerceIn(1, 3),
-            notificationsEnabled = prefs[Keys.NOTIFICATIONS] ?: true
+            notificationsEnabled = prefs[Keys.NOTIFICATIONS] ?: true,
+            defaultQuality = prefs[Keys.DEFAULT_QUALITY] ?: "best"
         )
     }
 
@@ -63,5 +66,9 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setNotificationsEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.NOTIFICATIONS] = enabled }
+    }
+
+    suspend fun setDefaultQuality(quality: String) {
+        context.dataStore.edit { it[Keys.DEFAULT_QUALITY] = quality }
     }
 }

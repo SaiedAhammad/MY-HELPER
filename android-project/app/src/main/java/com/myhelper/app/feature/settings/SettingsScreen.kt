@@ -7,6 +7,7 @@ import android.webkit.WebStorage
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,13 +16,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -55,7 +63,9 @@ import org.json.JSONObject
 @Composable
 fun SettingsScreen(
     settings: UserSettings,
-    store: SettingsDataStore
+    store: SettingsDataStore,
+    onBack: () -> Unit,
+    onOpenMenu: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -83,15 +93,47 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .padding(horizontal = 20.dp)
-            .padding(top = 16.dp, bottom = 124.dp),
+            .padding(top = 14.dp, bottom = 52.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text(
-            text = stringResource(R.string.nav_settings),
-            fontSize = 26.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.onBackground
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.back_label)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = stringResource(R.string.nav_settings),
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
+            IconButton(
+                onClick = onOpenMenu,
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+            ) {
+                Icon(Icons.Rounded.Menu, contentDescription = stringResource(R.string.menu_title))
+            }
+        }
 
         SectionCard(title = stringResource(R.string.section_general)) {
             Text(stringResource(R.string.language), fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -125,6 +167,29 @@ fun SettingsScreen(
                     FilterChip(
                         selected = settings.themeMode == key,
                         onClick = { scope.launch { store.setThemeMode(key) } },
+                        label = { Text(stringResource(res)) }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.default_quality), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    "best" to R.string.quality_best,
+                    "8k" to R.string.quality_8k,
+                    "4k" to R.string.quality_4k,
+                    "1080p" to R.string.quality_1080p,
+                    "720p" to R.string.quality_720p,
+                    "480p" to R.string.quality_480p,
+                    "audio" to R.string.quality_audio
+                ).forEach { (key, res) ->
+                    FilterChip(
+                        selected = settings.defaultQuality == key,
+                        onClick = { scope.launch { store.setDefaultQuality(key) } },
                         label = { Text(stringResource(res)) }
                     )
                 }

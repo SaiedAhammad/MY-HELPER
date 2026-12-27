@@ -8,10 +8,51 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,11 +61,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.myhelper.app.core.data.AppDatabase
 import com.myhelper.app.core.data.SettingsDataStore
 import com.myhelper.app.core.data.UserSettings
 import com.myhelper.app.core.data.WebAppEntity
+import com.myhelper.app.feature.aihub.AiHubScreen
 import com.myhelper.app.feature.downloads.DownloadForegroundService
 import com.myhelper.app.feature.downloads.DownloadsScreen
 import com.myhelper.app.feature.home.HomeScreen
@@ -33,7 +87,12 @@ import com.myhelper.app.feature.myapps.WebAppFullScreenView
 import com.myhelper.app.feature.settings.SettingsScreen
 import com.myhelper.app.ui.components.FloatingPillBottomBar
 import com.myhelper.app.ui.components.HelperTab
+import com.myhelper.app.ui.theme.AccentCyan
+import com.myhelper.app.ui.theme.BrandNavy
+import com.myhelper.app.ui.theme.BrandPurple
+import com.myhelper.app.ui.theme.BrandTeal
 import com.myhelper.app.ui.theme.MyHelperTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -62,17 +121,29 @@ class MainActivity : AppCompatActivity() {
             val settings by settingsStore.settingsFlow.collectAsState(initial = UserSettings())
             val downloads by db.downloadDao().observeAll().collectAsState(initial = emptyList())
             val webApps by db.webAppDao().observeAll().collectAsState(initial = emptyList())
+            val customAis by db.customAiDao().observeAll().collectAsState(initial = emptyList())
             val scope = rememberCoroutineScope()
+            val drawerState = rememberDrawerState(DrawerValue.Closed)
 
-            var selectedTab by remember { mutableStateOf(HelperTab.Home) }
+            var showAnimatedSplash by remember { mutableStateOf(true) }
+            var currentRoute by remember { mutableStateOf(HelperTab.Home.name) }
             var urlInput by remember { mutableStateOf(sharedUrlState.value.orEmpty()) }
+            var selectedQuality by remember { mutableStateOf(settings.defaultQuality) }
             var inputError by remember { mutableStateOf<String?>(null) }
-            var openAddAppInitially by remember { mutableStateOf(false) }
             var launchedWebApp by remember { mutableStateOf(pinnedAppState.value) }
+
+            LaunchedEffect(settings.defaultQuality) {
+                selectedQuality = settings.defaultQuality
+            }
+
+            LaunchedEffect(Unit) {
+                delay(920L)
+                showAnimatedSplash = false
+            }
 
             sharedUrlState.value?.let { incoming ->
                 urlInput = incoming
-                selectedTab = HelperTab.Home
+                currentRoute = HelperTab.Home.name
                 sharedUrlState.value = null
             }
 
@@ -93,70 +164,175 @@ class MainActivity : AppCompatActivity() {
                             onExit = { launchedWebApp = null }
                         )
                     } else {
-                        val featured = downloads.firstOrNull { it.status == "downloading" }
-                            ?: downloads.firstOrNull { it.status == "paused" }
-                        val totalSpeed = downloads.filter { it.status == "downloading" }.sumOf { it.speedBps }
-
-                        when (selectedTab) {
-                            HelperTab.Home -> HomeScreen(
-                                urlInput = urlInput,
-                                onUrlChange = {
-                                    urlInput = it
-                                    inputError = null
-                                },
-                                errorText = inputError,
-                                featuredDownload = featured,
-                                totalSpeedBps = totalSpeed,
-                                onPrimaryAction = {
-                                    val trimmed = urlInput.trim()
-                                    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-                                        DownloadForegroundService.enqueue(this@MainActivity, UUID.randomUUID().toString(), trimmed)
-                                        urlInput = ""
-                                    } else if (featured != null) {
-                                        val action = if (featured.status == "downloading") {
-                                            DownloadForegroundService.ACTION_PAUSE
-                                        } else {
-                                            DownloadForegroundService.ACTION_RESUME
+                        ModalNavigationDrawer(
+                            drawerState = drawerState,
+                            drawerContent = {
+                                ModalDrawerSheet(
+                                    modifier = Modifier.width(290.dp),
+                                    drawerContainerColor = MaterialTheme.colorScheme.surface
+                                ) {
+                                    Column(modifier = Modifier.padding(20.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Image(
+                                                painter = painterResource(R.drawable.robot_helper),
+                                                contentDescription = stringResource(R.string.app_name),
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(46.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                            )
+                                            Spacer(Modifier.width(12.dp))
+                                            Column {
+                                                Text(
+                                                    text = stringResource(R.string.app_name),
+                                                    fontSize = 18.sp,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                )
+                                                Text(
+                                                    text = "v${BuildConfig.VERSION_NAME}",
+                                                    fontSize = 12.sp,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
                                         }
-                                        DownloadForegroundService.sendAction(this@MainActivity, action, featured.id)
-                                    } else {
-                                        inputError = getString(R.string.invalid_url)
+
+                                        Spacer(Modifier.height(22.dp))
+
+                                        val drawerItems = listOf(
+                                            Triple(HelperTab.Home.name, R.string.nav_home, Icons.Rounded.Home),
+                                            Triple(HelperTab.Downloads.name, R.string.nav_downloads, Icons.Rounded.Download),
+                                            Triple(HelperTab.AiHub.name, R.string.nav_ai_hub, Icons.Rounded.AutoAwesome),
+                                            Triple(HelperTab.MyApps.name, R.string.nav_my_apps, Icons.Rounded.GridView),
+                                            Triple("Settings", R.string.nav_settings, Icons.Rounded.Settings)
+                                        )
+                                        drawerItems.forEach { (route, labelRes, icon) ->
+                                            NavigationDrawerItem(
+                                                label = { Text(stringResource(labelRes), fontWeight = FontWeight.SemiBold) },
+                                                icon = { Icon(icon, contentDescription = null) },
+                                                selected = currentRoute == route,
+                                                onClick = {
+                                                    currentRoute = route
+                                                    scope.launch { drawerState.close() }
+                                                }
+                                            )
+                                        }
                                     }
-                                },
-                                onNavigate = { selectedTab = it },
-                                onOpenAddApp = {
-                                    openAddAppInitially = true
-                                    selectedTab = HelperTab.MyApps
                                 }
-                            )
+                            }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.background)
+                            ) {
+                                val featured = downloads.firstOrNull { it.status == "downloading" }
+                                    ?: downloads.firstOrNull { it.status == "paused" }
+                                val totalSpeed = downloads
+                                    .filter { it.status == "downloading" }
+                                    .sumOf { it.speedBps }
 
-                            HelperTab.Downloads -> DownloadsScreen(
-                                items = downloads,
-                                onDelete = { id -> scope.launch { db.downloadDao().deleteById(id) } }
-                            )
+                                AnimatedContent(
+                                    targetState = currentRoute,
+                                    transitionSpec = {
+                                        (fadeIn(tween(210, easing = FastOutSlowInEasing)) +
+                                            slideInVertically(tween(210, easing = FastOutSlowInEasing)) { it / 28 })
+                                            .togetherWith(fadeOut(tween(150)))
+                                    },
+                                    label = "screenTransition"
+                                ) { route ->
+                                    when (route) {
+                                        HelperTab.Home.name -> HomeScreen(
+                                            urlInput = urlInput,
+                                            onUrlChange = {
+                                                urlInput = it
+                                                inputError = null
+                                            },
+                                            selectedQuality = selectedQuality,
+                                            onQualityChange = {
+                                                selectedQuality = it
+                                                scope.launch { settingsStore.setDefaultQuality(it) }
+                                            },
+                                            errorText = inputError,
+                                            featuredDownload = featured,
+                                            totalSpeedBps = totalSpeed,
+                                            onPrimaryAction = {
+                                                val trimmed = urlInput.trim()
+                                                if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                                                    DownloadForegroundService.enqueue(
+                                                        this@MainActivity,
+                                                        UUID.randomUUID().toString(),
+                                                        trimmed
+                                                    )
+                                                    urlInput = ""
+                                                } else if (featured != null) {
+                                                    val action = if (featured.status == "downloading") {
+                                                        DownloadForegroundService.ACTION_PAUSE
+                                                    } else {
+                                                        DownloadForegroundService.ACTION_RESUME
+                                                    }
+                                                    DownloadForegroundService.sendAction(
+                                                        this@MainActivity,
+                                                        action,
+                                                        featured.id
+                                                    )
+                                                } else {
+                                                    inputError = getString(R.string.invalid_url)
+                                                }
+                                            },
+                                            onOpenSettings = { currentRoute = "Settings" },
+                                            onOpenMenu = { scope.launch { drawerState.open() } }
+                                        )
 
-                            HelperTab.MyApps -> MyAppsScreen(
-                                apps = webApps,
-                                openAddDialogInitially = openAddAppInitially,
-                                onAddOrUpdate = { entity -> scope.launch { db.webAppDao().insert(entity) } },
-                                onDelete = { id -> scope.launch { db.webAppDao().deleteById(id) } },
-                                onLaunch = { app -> launchedWebApp = app }
-                            )
+                                        HelperTab.Downloads.name -> DownloadsScreen(
+                                            items = downloads,
+                                            onDelete = { id -> scope.launch { db.downloadDao().deleteById(id) } },
+                                            onOpenMenu = { scope.launch { drawerState.open() } }
+                                        )
 
-                            HelperTab.Settings -> SettingsScreen(
-                                settings = settings,
-                                store = settingsStore
-                            )
+                                        HelperTab.AiHub.name -> AiHubScreen(
+                                            customAis = customAis,
+                                            onAddCustomAi = { entity -> scope.launch { db.customAiDao().insert(entity) } },
+                                            onDeleteCustomAi = { id -> scope.launch { db.customAiDao().deleteById(id) } },
+                                            onLaunchWebApp = { app -> launchedWebApp = app },
+                                            onOpenMenu = { scope.launch { drawerState.open() } }
+                                        )
+
+                                        HelperTab.MyApps.name -> MyAppsScreen(
+                                            apps = webApps,
+                                            onAddOrUpdate = { entity -> scope.launch { db.webAppDao().insert(entity) } },
+                                            onDelete = { id -> scope.launch { db.webAppDao().deleteById(id) } },
+                                            onLaunch = { app -> launchedWebApp = app },
+                                            onOpenMenu = { scope.launch { drawerState.open() } }
+                                        )
+
+                                        else -> SettingsScreen(
+                                            settings = settings,
+                                            store = settingsStore,
+                                            onBack = { currentRoute = HelperTab.Home.name },
+                                            onOpenMenu = { scope.launch { drawerState.open() } }
+                                        )
+                                    }
+                                }
+
+                                // Hide floating pill on Settings so bottom About/Update cards never overlap
+                                if (currentRoute != "Settings") {
+                                    FloatingPillBottomBar(
+                                        activeRoute = currentRoute,
+                                        onSelect = { currentRoute = it.name },
+                                        modifier = Modifier.align(Alignment.BottomCenter)
+                                    )
+                                }
+                            }
                         }
+                    }
 
-                        FloatingPillBottomBar(
-                            selectedTab = selectedTab,
-                            onSelect = {
-                                openAddAppInitially = false
-                                selectedTab = it
-                            },
-                            modifier = Modifier.align(Alignment.BottomCenter)
-                        )
+                    // Soft animated intro splash on launch
+                    AnimatedVisibility(
+                        visible = showAnimatedSplash,
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(380, easing = FastOutSlowInEasing))
+                    ) {
+                        AnimatedSplashOverlay()
                     }
                 }
             }
@@ -187,6 +363,77 @@ class MainActivity : AppCompatActivity() {
                 colorHex = 0xFF1B8A8FL,
                 createdAt = 0L,
                 updatedAt = 0L
+            )
+        }
+    }
+}
+
+@Composable
+private fun AnimatedSplashOverlay() {
+    var appeared by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { appeared = true }
+
+    val scale by animateFloatAsState(
+        targetValue = if (appeared) 1f else 0.80f,
+        animationSpec = tween(620, easing = FastOutSlowInEasing),
+        label = "splashScale"
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (appeared) 1f else 0f,
+        animationSpec = tween(480),
+        label = "splashAlpha"
+    )
+    val pulse = rememberInfiniteTransition(label = "splashPulse")
+    val glowAlpha by pulse.animateFloat(
+        initialValue = 0.22f,
+        targetValue = 0.55f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(850, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glowAlpha"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.linearGradient(listOf(BrandTeal, BrandNavy, BrandPurple))
+            )
+            .clickable(enabled = false) { },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .alpha(contentAlpha)
+                .scale(scale)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(164.dp)
+                        .alpha(glowAlpha)
+                        .clip(CircleShape)
+                        .background(AccentCyan.copy(alpha = 0.28f))
+                )
+                Image(
+                    painter = painterResource(R.drawable.robot_helper),
+                    contentDescription = stringResource(R.string.app_name),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(124.dp)
+                        .shadow(24.dp, RoundedCornerShape(34.dp))
+                        .clip(RoundedCornerShape(34.dp))
+                )
+            }
+            Spacer(Modifier.height(22.dp))
+            Text(
+                text = stringResource(R.string.app_name),
+                color = Color.White,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.ExtraBold
             )
         }
     }

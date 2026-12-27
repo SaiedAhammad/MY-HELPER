@@ -118,8 +118,8 @@ export const CircularDownloadButton: React.FC<CircularDownloadButtonProps> = ({
         onClick={handlePress}
         disabled={disabled}
         aria-label={label}
-        className={`relative z-10 w-[158px] h-[158px] rounded-full flex flex-col items-center justify-center helper-press cursor-pointer disabled:opacity-60 border border-[#16224A]/12 dark:border-[#7FF0E8]/28 download-orb-light dark:download-orb-dark ${
-          mode === 'downloading' ? 'dark:download-orb-active-glow' : ''
+        className={`relative z-10 w-[158px] h-[158px] rounded-full flex flex-col items-center justify-center helper-press cursor-pointer disabled:opacity-60 border border-[#16224A]/12 dark:border-[#7FF0E8]/30 download-orb ${
+          mode === 'downloading' ? 'is-downloading' : ''
         }`}
       >
         <div
@@ -138,7 +138,7 @@ export const CircularDownloadButton: React.FC<CircularDownloadButtonProps> = ({
           )}
         </div>
 
-        <span className="mt-2 text-sm font-bold tracking-tight">
+        <span className="mt-2 text-sm font-bold tracking-tight text-[#16224A] dark:text-white">
           {label}
         </span>
 

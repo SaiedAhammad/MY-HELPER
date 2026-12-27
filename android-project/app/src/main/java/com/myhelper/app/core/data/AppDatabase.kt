@@ -41,6 +41,16 @@ data class WebAppEntity(
     val updatedAt: Long
 )
 
+@Entity(tableName = "custom_ai")
+data class CustomAiEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val url: String,
+    val domain: String,
+    val colorHex: Long,
+    val createdAt: Long
+)
+
 @Dao
 interface DownloadDao {
     @Query("SELECT * FROM downloads ORDER BY createdAt DESC")
@@ -77,10 +87,27 @@ interface WebAppDao {
     suspend fun deleteAll()
 }
 
-@Database(entities = [DownloadEntity::class, WebAppEntity::class], version = 1, exportSchema = false)
+@Dao
+interface CustomAiDao {
+    @Query("SELECT * FROM custom_ai ORDER BY createdAt ASC")
+    fun observeAll(): Flow<List<CustomAiEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: CustomAiEntity)
+
+    @Query("DELETE FROM custom_ai WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
+
+@Database(
+    entities = [DownloadEntity::class, WebAppEntity::class, CustomAiEntity::class],
+    version = 2,
+    exportSchema = false
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
     abstract fun webAppDao(): WebAppDao
+    abstract fun customAiDao(): CustomAiDao
 
     companion object {
         @Volatile
@@ -92,7 +119,10 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "my_helper.db"
-                ).build().also { instance = it }
+                )
+                    .fallbackToDestructiveMigration()
+                    .build()
+                    .also { instance = it }
             }
         }
     }
