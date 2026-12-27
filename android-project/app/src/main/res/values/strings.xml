@@ -8,7 +8,7 @@
     <string name="menu_title">Menu</string>
     <string name="back_label">Back</string>
 
-    <string name="link_placeholder">Paste a direct file or image link…</string>
+    <string name="link_placeholder">Paste any video, photo, or file link…</string>
     <string name="paste">Paste</string>
     <string name="download">Download</string>
     <string name="pause">Pause</string>
@@ -36,6 +36,8 @@
 
     <string name="tool_add_app">Add App</string>
     <string name="invalid_url">Please enter a valid http:// or https:// link.</string>
+    <string name="error_social_link_unsupported">YouTube, Facebook, Instagram, and TikTok links are protected webpages, not direct video files. This downloader only supports direct file links (.mp4, .jpg, .pdf, .zip, etc.).</string>
+    <string name="error_html_webpage">This link returned a webpage (HTML), not a direct media or file download.</string>
     <string name="wifi_only_blocked">Wi-Fi only is enabled. Connect to Wi-Fi first.</string>
 
     <string name="search_hint">Search by file name or link</string>
@@ -54,6 +56,7 @@
     <string name="status_paused">Paused</string>
     <string name="status_completed">Completed</string>
     <string name="status_failed">Failed</string>
+    <string name="status_cancelled">Cancelled</string>
 
     <string name="ai_hub_subtitle">Open AIs inside the app with saved logins.</string>
     <string name="ai_add_btn">Add AI</string>
@@ -73,6 +76,9 @@
     <string name="webview_exit">Exit</string>
     <string name="webview_reload">Reload</string>
     <string name="open_in_browser">Open in browser</string>
+    <string name="webview_open_chrome_tab">Open in Chrome Tab</string>
+    <string name="webview_load_error">This page could not load inside the app view. Try again or open it in Chrome Tab.</string>
+    <string name="webview_google_signin_tip">Google login works best in Chrome Tab for Gemini &amp; NotebookLM.</string>
 
     <string name="section_general">General</string>
     <string name="section_downloads">Downloads</string>
@@ -87,6 +93,12 @@
     <string name="wifi_only">Wi-Fi only</string>
     <string name="simultaneous_downloads">Simultaneous downloads</string>
     <string name="notifications">Notifications</string>
+    <string name="video_engine_title">Video engine (yt-dlp)</string>
+    <string name="video_engine_hint">Downloads videos from YouTube, Facebook, Instagram, TikTok &amp; more. Update if a site changes.</string>
+    <string name="engine_update_btn">Update video engine</string>
+    <string name="engine_updating">Updating…</string>
+    <string name="engine_updated">Video engine updated</string>
+    <string name="engine_update_failed">Could not update right now.</string>
     <string name="clear_web_data">Clear web data and logins</string>
     <string name="clear_web_data_confirm">Clear all saved WebView cookies, logins, and cache?</string>
     <string name="version_label">Version 1.0.0 · Personal Edition</string>

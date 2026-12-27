@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -43,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -54,6 +56,7 @@ import coil.compose.SubcomposeAsyncImage
 import com.myhelper.app.R
 import com.myhelper.app.core.data.CustomAiEntity
 import com.myhelper.app.core.data.WebAppEntity
+import com.myhelper.app.feature.myapps.CustomTabsHelper
 import java.util.UUID
 
 data class AiHubItem(
@@ -82,6 +85,7 @@ fun AiHubScreen(
     onOpenMenu: () -> Unit
 ) {
     val context = LocalContext.current
+    val surfaceArgb = MaterialTheme.colorScheme.surface.toArgb()
     var showAddDialog by remember { mutableStateOf(false) }
     var nameInput by remember { mutableStateOf("") }
     var urlInput by remember { mutableStateOf("") }
@@ -151,12 +155,23 @@ fun AiHubScreen(
                         .background(MaterialTheme.colorScheme.surface)
                         .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
                 ) {
-                    Icon(Icons.Rounded.Menu, contentDescription = stringResource(R.string.menu_title))
+                    Icon(
+                        Icons.Rounded.Menu,
+                        contentDescription = stringResource(R.string.menu_title),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = stringResource(R.string.webview_google_signin_tip),
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 2.dp)
+        )
+        Spacer(Modifier.height(12.dp))
 
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -231,6 +246,7 @@ fun AiHubScreen(
                             Column(modifier = Modifier.padding(start = 12.dp)) {
                                 Text(
                                     item.name,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 16.sp,
                                     maxLines = 1,
@@ -258,7 +274,10 @@ fun AiHubScreen(
                     }
 
                     Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Button(
                             modifier = Modifier.weight(1f),
                             onClick = {
@@ -276,10 +295,23 @@ fun AiHubScreen(
                         ) {
                             Text(stringResource(R.string.open), fontWeight = FontWeight.Bold)
                         }
+                        IconButton(
+                            onClick = { CustomTabsHelper.open(context, item.url, surfaceArgb) },
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                        ) {
+                            Icon(
+                                Icons.Rounded.OpenInBrowser,
+                                contentDescription = stringResource(R.string.webview_open_chrome_tab),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         OutlinedButton(
                             onClick = {
                                 val cookieManager = CookieManager.getInstance()
-                                cookieManager.setCookie("https://${item.domain}", "")
+                                cookieManager.setCookie("https://${item.domain}", "session=; Max-Age=0; Path=/")
                                 cookieManager.flush()
                                 Toast.makeText(context, R.string.ai_logged_out_toast, Toast.LENGTH_SHORT).show()
                             }

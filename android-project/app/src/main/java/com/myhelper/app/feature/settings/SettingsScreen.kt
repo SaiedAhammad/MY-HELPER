@@ -53,6 +53,7 @@ import com.myhelper.app.BuildConfig
 import com.myhelper.app.R
 import com.myhelper.app.core.data.SettingsDataStore
 import com.myhelper.app.core.data.UserSettings
+import com.myhelper.app.feature.downloads.YtDlpEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -81,6 +82,10 @@ fun SettingsScreen(
         )
     }
     var checkingUpdate by remember { mutableStateOf(false) }
+    var updatingEngine by remember { mutableStateOf(false) }
+    var engineStatus by remember { mutableStateOf<String?>(null) }
+    val engineUpdatedLabel = stringResource(R.string.engine_updated)
+    val engineUpdateFailedLabel = stringResource(R.string.engine_update_failed)
     val checkingLabel = stringResource(R.string.update_checking)
     val upToDateLabel = stringResource(R.string.update_up_to_date)
     val updateAvailableLabel = stringResource(R.string.update_available)
@@ -112,7 +117,8 @@ fun SettingsScreen(
                 ) {
                     Icon(
                         Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.back_label)
+                        contentDescription = stringResource(R.string.back_label),
+                        tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 Spacer(Modifier.width(12.dp))
@@ -131,12 +137,16 @@ fun SettingsScreen(
                     .background(MaterialTheme.colorScheme.surface)
                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
             ) {
-                Icon(Icons.Rounded.Menu, contentDescription = stringResource(R.string.menu_title))
+                Icon(
+                    Icons.Rounded.Menu,
+                    contentDescription = stringResource(R.string.menu_title),
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
 
         SectionCard(title = stringResource(R.string.section_general)) {
-            Text(stringResource(R.string.language), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(stringResource(R.string.language), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = settings.language == "en",
@@ -157,7 +167,7 @@ fun SettingsScreen(
             }
 
             Spacer(Modifier.height(6.dp))
-            Text(stringResource(R.string.theme), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(stringResource(R.string.theme), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
                     "system" to R.string.theme_system,
@@ -173,7 +183,7 @@ fun SettingsScreen(
             }
 
             Spacer(Modifier.height(6.dp))
-            Text(stringResource(R.string.default_quality), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(stringResource(R.string.default_quality), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -197,7 +207,7 @@ fun SettingsScreen(
         }
 
         SectionCard(title = stringResource(R.string.section_downloads)) {
-            Text(stringResource(R.string.download_folder), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(stringResource(R.string.download_folder), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(settings.downloadFolder, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
 
             Row(
@@ -205,14 +215,14 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(stringResource(R.string.wifi_only), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(stringResource(R.string.wifi_only), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Switch(
                     checked = settings.wifiOnly,
                     onCheckedChange = { scope.launch { store.setWifiOnly(it) } }
                 )
             }
 
-            Text(stringResource(R.string.simultaneous_downloads), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(stringResource(R.string.simultaneous_downloads), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(1, 2, 3).forEach { count ->
                     FilterChip(
@@ -228,11 +238,38 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(stringResource(R.string.notifications), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(stringResource(R.string.notifications), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Switch(
                     checked = settings.notificationsEnabled,
                     onCheckedChange = { scope.launch { store.setNotificationsEnabled(it) } }
                 )
+            }
+
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(R.string.video_engine_title), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(stringResource(R.string.video_engine_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            if (engineStatus != null) {
+                Text(engineStatus!!, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Button(
+                enabled = !updatingEngine,
+                onClick = {
+                    updatingEngine = true
+                    engineStatus = null
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            runCatching { YtDlpEngine.update(context) }
+                        }
+                        updatingEngine = false
+                        engineStatus = if (res.isSuccess) {
+                            "$engineUpdatedLabel (${res.getOrNull().orEmpty()})"
+                        } else {
+                            engineUpdateFailedLabel
+                        }
+                    }
+                }
+            ) {
+                Text(stringResource(if (updatingEngine) R.string.engine_updating else R.string.engine_update_btn))
             }
         }
 
@@ -243,12 +280,12 @@ fun SettingsScreen(
         }
 
         SectionCard(title = stringResource(R.string.section_about)) {
-            Text(stringResource(R.string.app_name), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+            Text(stringResource(R.string.app_name), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
             Text("v${BuildConfig.VERSION_NAME}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Text(stringResource(R.string.local_only_note), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
 
             Spacer(Modifier.height(8.dp))
-            Text(stringResource(R.string.github_updates_title), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(stringResource(R.string.github_updates_title), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(stringResource(R.string.github_updates_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
 
             if (updateStatus != null) {

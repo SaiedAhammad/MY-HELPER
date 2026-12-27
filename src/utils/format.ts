@@ -88,6 +88,46 @@ export function extractUrlFromSharedText(raw: string): string | null {
   return isValidHttpUrl(raw) ? raw.trim() : null;
 }
 
+const UNSUPPORTED_VIDEO_HOSTS = [
+  'youtube.com',
+  'youtu.be',
+  'facebook.com',
+  'fb.watch',
+  'fb.com',
+  'instagram.com',
+  'tiktok.com',
+  'twitter.com',
+  'x.com',
+  'vimeo.com',
+  'dailymotion.com',
+  'threads.net',
+  'reddit.com',
+];
+
+const DIRECT_MEDIA_EXTENSIONS = new Set([
+  'mp4', 'webm', 'mkv', 'mov', 'avi', 'mp3', 'm4a', 'wav', 'ogg', 'flac',
+  'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'svg', 'heic', 'avif',
+  'pdf', 'zip', 'rar', '7z', 'apk', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'csv',
+]);
+
+export function isUnsupportedVideoPageUrl(input: string): boolean {
+  try {
+    const parsed = new URL(input.trim());
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const lastSeg = parsed.pathname.split('/').filter(Boolean).pop() || '';
+    const ext = lastSeg.includes('.') ? lastSeg.split('.').pop()!.toLowerCase() : '';
+    if (ext && DIRECT_MEDIA_EXTENSIONS.has(ext)) return false;
+    return UNSUPPORTED_VIDEO_HOSTS.some((blocked) => host === blocked || host.endsWith(`.${blocked}`));
+  } catch {
+    return false;
+  }
+}
+
+export function isHtmlContentType(contentType: string | null | undefined): boolean {
+  const mime = (contentType || '').split(';')[0].trim().toLowerCase();
+  return mime === 'text/html' || mime === 'application/xhtml+xml';
+}
+
 export function isOnCellularNetwork(): { blocked: boolean; supported: boolean } {
   const nav = navigator as Navigator & {
     connection?: { type?: string };

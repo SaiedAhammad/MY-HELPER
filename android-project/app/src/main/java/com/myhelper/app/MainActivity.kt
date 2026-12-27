@@ -55,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -159,10 +160,12 @@ class MainActivity : AppCompatActivity() {
                         .background(MaterialTheme.colorScheme.background)
                 ) {
                     if (launchedWebApp != null) {
-                        WebAppFullScreenView(
-                            app = launchedWebApp!!,
-                            onExit = { launchedWebApp = null }
-                        )
+                        key(launchedWebApp!!.id) {
+                            WebAppFullScreenView(
+                                app = launchedWebApp!!,
+                                onExit = { launchedWebApp = null }
+                            )
+                        }
                     } else {
                         ModalNavigationDrawer(
                             drawerState = drawerState,
@@ -261,7 +264,8 @@ class MainActivity : AppCompatActivity() {
                                                     DownloadForegroundService.enqueue(
                                                         this@MainActivity,
                                                         UUID.randomUUID().toString(),
-                                                        trimmed
+                                                        trimmed,
+                                                        selectedQuality
                                                     )
                                                     urlInput = ""
                                                 } else if (featured != null) {

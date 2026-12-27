@@ -38,6 +38,8 @@ export interface StringResources {
   liveSpeed: string;
   queuedCount: string;
   invalidUrlError: string;
+  unsupportedSocialLinkError: string;
+  htmlWebpageError: string;
   clipboardError: string;
   wifiOnlyBlocked: string;
   sharedLinkReceived: string;
@@ -251,6 +253,8 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     liveSpeed: 'Speed',
     queuedCount: 'in queue',
     invalidUrlError: 'Please enter a valid http:// or https:// link.',
+    unsupportedSocialLinkError: 'YouTube, Facebook, Instagram, and TikTok downloading runs inside the Android APK using the built-in yt-dlp + ffmpeg engine. In this web preview, use direct file/image links (.mp4, .jpg, .pdf, .zip).',
+    htmlWebpageError: 'This link returned a webpage (HTML), not a direct file or video download.',
     clipboardError: 'Clipboard access was blocked. Paste the link manually.',
     wifiOnlyBlocked: 'Wi-Fi only is enabled. Connect to Wi-Fi or turn it off in Settings.',
     sharedLinkReceived: 'Link loaded from share.',
@@ -446,6 +450,8 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     liveSpeed: 'গতি',
     queuedCount: 'অপেক্ষমাণ',
     invalidUrlError: 'দয়া করে সঠিক http:// বা https:// লিংক দিন।',
+    unsupportedSocialLinkError: 'YouTube, Facebook, Instagram ও TikTok ভিডিও ডাউনলোড এখন অ্যান্ড্রয়েড APK-র ভেতরে বিল্ট-ইন yt-dlp + ffmpeg ইঞ্জিন দিয়ে সরাসরি চলে। এই ওয়েব প্রিভিউতে শুধু সরাসরি ফাইল/ছবির লিংক (.mp4, .jpg, .pdf, .zip) কাজ করে।',
+    htmlWebpageError: 'এই লিংক থেকে কোনো ভিডিও বা ফাইল পাওয়া যায়নি, শুধু ওয়েবপেজ (HTML) এসেছে। তাই এটি সেভ করা হয়নি।',
     clipboardError: 'ক্লিপবোর্ড পড়া যায়নি। লিংকটি হাতে পেস্ট করুন।',
     wifiOnlyBlocked: 'শুধু ওয়াই-ফাই চালু আছে। ওয়াই-ফাই দিন অথবা সেটিংস থেকে বন্ধ করুন।',
     sharedLinkReceived: 'শেয়ার থেকে লিংক পাওয়া গেছে।',

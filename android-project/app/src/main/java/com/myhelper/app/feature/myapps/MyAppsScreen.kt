@@ -121,7 +121,11 @@ fun MyAppsScreen(
                         .background(MaterialTheme.colorScheme.surface)
                         .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
                 ) {
-                    Icon(Icons.Rounded.Menu, contentDescription = stringResource(R.string.menu_title))
+                    Icon(
+                        Icons.Rounded.Menu,
+                        contentDescription = stringResource(R.string.menu_title),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
         }
@@ -139,7 +143,12 @@ fun MyAppsScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(R.string.empty_apps_title), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(
+                        stringResource(R.string.empty_apps_title),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
                     Spacer(Modifier.height(6.dp))
                     Text(stringResource(R.string.empty_apps_body), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 }
@@ -218,6 +227,7 @@ fun MyAppsScreen(
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 app.name,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,

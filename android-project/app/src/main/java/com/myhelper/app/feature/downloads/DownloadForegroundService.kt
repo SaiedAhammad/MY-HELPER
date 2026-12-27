@@ -5,6 +5,7 @@ import android.app.Service
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -37,6 +38,7 @@ import java.util.concurrent.TimeUnit
 class DownloadForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val requestedQualities = ConcurrentHashMap<String, String>()
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
@@ -61,11 +63,25 @@ class DownloadForegroundService : Service() {
         when (action) {
             ACTION_START, ACTION_RESUME, ACTION_RETRY -> {
                 val url = intent.getStringExtra(EXTRA_URL)
+                val quality = intent.getStringExtra(EXTRA_QUALITY)
                 if (id != null) {
+                    if (!quality.isNullOrBlank()) {
+                        requestedQualities[id] = quality
+                    }
                     startForeground(NOTIFICATION_ID_BASE, buildProgressNotification("My Helper", 0, ""))
                     serviceScope.launch {
                         if (action == ACTION_RETRY) {
                             getPartFile(id).delete()
+                            getYtDlpDir(id).deleteRecursively()
+                            val existing = db.downloadDao().findById(id)
+                            if (existing != null) {
+                                db.downloadDao().upsert(existing.copy(status = "queued", errorMessage = null, speedBps = 0L))
+                            }
+                        } else if (action == ACTION_RESUME) {
+                            val existing = db.downloadDao().findById(id)
+                            if (existing != null) {
+                                db.downloadDao().upsert(existing.copy(status = "queued", errorMessage = null))
+                            }
                         }
                         if (url != null && db.downloadDao().findById(id) == null) {
                             val settings = settingsStore.settingsFlow.first()
@@ -77,7 +93,8 @@ class DownloadForegroundService : Service() {
                                     url = url,
                                     fileName = guessedName,
                                     mimeType = "application/octet-stream",
-                                    fileType = FormatUtils.classifyFileType("", guessedName),
+                                    fileType = if (FormatUtils.isUnsupportedVideoPageUrl(url)) "media"
+                                    else FormatUtils.classifyFileType("", guessedName),
                                     status = "queued",
                                     receivedBytes = 0L,
                                     totalBytes = -1L,
@@ -96,6 +113,7 @@ class DownloadForegroundService : Service() {
             }
             ACTION_PAUSE -> {
                 if (id != null) {
+                    YtDlpEngine.cancel(id)
                     activeJobs.remove(id)?.cancel()
                     serviceScope.launch {
                         val existing = db.downloadDao().findById(id) ?: return@launch
@@ -106,8 +124,11 @@ class DownloadForegroundService : Service() {
             }
             ACTION_CANCEL -> {
                 if (id != null) {
+                    YtDlpEngine.cancel(id)
                     activeJobs.remove(id)?.cancel()
                     getPartFile(id).delete()
+                    getYtDlpDir(id).deleteRecursively()
+                    requestedQualities.remove(id)
                     serviceScope.launch {
                         val existing = db.downloadDao().findById(id) ?: return@launch
                         db.downloadDao().upsert(existing.copy(status = "cancelled", speedBps = 0L))
@@ -132,7 +153,8 @@ class DownloadForegroundService : Service() {
                 )
                 continue
             }
-            launchDownload(item, settings.notificationsEnabled)
+            val quality = requestedQualities[item.id] ?: settings.defaultQuality
+            launchDownload(item, quality, settings.notificationsEnabled)
         }
 
         if (activeJobs.isEmpty()) {
@@ -141,22 +163,46 @@ class DownloadForegroundService : Service() {
         }
     }
 
-    private fun launchDownload(item: DownloadEntity, showNotifications: Boolean) {
+    private fun launchDownload(item: DownloadEntity, quality: String, showNotifications: Boolean) {
         if (activeJobs.containsKey(item.id)) return
         val job = serviceScope.launch {
             val partFile = getPartFile(item.id)
             var downloaded = if (partFile.exists()) partFile.length() else 0L
 
             try {
+                // Known video/social links go straight to native yt-dlp + ffmpeg engine
+                if (FormatUtils.isUnsupportedVideoPageUrl(item.url)) {
+                    downloadWithYtDlp(item, quality, showNotifications)
+                    return@launch
+                }
+
                 db.downloadDao().upsert(item.copy(status = "downloading", errorMessage = null))
-                val reqBuilder = Request.Builder().url(item.url)
+                val reqBuilder = Request.Builder()
+                    .url(item.url)
+                    .header("User-Agent", "MyHelper/1.0 (Personal Downloader)")
                 if (downloaded > 0L) {
                     reqBuilder.header("Range", "bytes=$downloaded-")
                 }
 
+                var shouldFallbackToYtDlp = false
+                var fallbackUrl = item.url
+
                 httpClient.newCall(reqBuilder.build()).execute().use { response ->
                     if (!response.isSuccessful && response.code != 206) {
+                        // Some video sites return 403 to raw OkHttp; try yt-dlp as fallback
+                        if (response.code == 403 || response.code == 405) {
+                            shouldFallbackToYtDlp = true
+                            return@use
+                        }
                         throw IllegalStateException("HTTP ${response.code}")
+                    }
+
+                    val finalUrl = response.request.url.toString()
+                    fallbackUrl = finalUrl
+                    if (FormatUtils.isUnsupportedVideoPageUrl(finalUrl)) {
+                        partFile.delete()
+                        shouldFallbackToYtDlp = true
+                        return@use
                     }
 
                     val append = response.code == 206 && downloaded > 0L
@@ -166,15 +212,29 @@ class DownloadForegroundService : Service() {
                     }
 
                     val body = response.body ?: throw IllegalStateException("Empty body")
-                    val contentType = body.contentType()?.toString() ?: "application/octet-stream"
-                    val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(contentType.substringBefore(';'))
-                    val baseName = item.fileName.ifBlank { "download_${System.currentTimeMillis()}" }
-                    val fileName = if (baseName.contains('.') || ext.isNullOrBlank()) baseName else "$baseName.$ext"
+                    val contentType = body.contentType()?.toString()
+                        ?: response.header("Content-Type")
+                        ?: "application/octet-stream"
+                    val mime = contentType.substringBefore(';').trim().lowercase()
+
+                    if (FormatUtils.isHtmlContentType(mime)) {
+                        partFile.delete()
+                        shouldFallbackToYtDlp = true
+                        return@use
+                    }
+
+                    val fileName = resolveFileName(
+                        contentDisposition = response.header("Content-Disposition"),
+                        finalUrl = finalUrl,
+                        fallback = item.fileName,
+                        mime = mime
+                    )
                     val total = if (body.contentLength() > 0) downloaded + body.contentLength() else -1L
-                    val fileType = FormatUtils.classifyFileType(contentType, fileName)
+                    val fileType = FormatUtils.classifyFileType(mime, fileName)
 
                     var lastTick = System.currentTimeMillis()
                     var tickBytes = 0L
+                    var checkedPrefix = append
 
                     body.byteStream().use { input ->
                         FileOutputStream(partFile, append).use { output ->
@@ -182,6 +242,18 @@ class DownloadForegroundService : Service() {
                             while (true) {
                                 val read = input.read(buffer)
                                 if (read == -1) break
+
+                                if (!checkedPrefix) {
+                                    checkedPrefix = true
+                                    val mayBeWebpage = mime.isBlank() ||
+                                        mime == "application/octet-stream" ||
+                                        mime == "text/plain"
+                                    if (mayBeWebpage && FormatUtils.looksLikeHtmlPrefix(buffer, read)) {
+                                        shouldFallbackToYtDlp = true
+                                        return@use
+                                    }
+                                }
+
                                 output.write(buffer, 0, read)
                                 downloaded += read
                                 tickBytes += read
@@ -195,7 +267,7 @@ class DownloadForegroundService : Service() {
                                     db.downloadDao().upsert(
                                         item.copy(
                                             fileName = fileName,
-                                            mimeType = contentType.substringBefore(';'),
+                                            mimeType = mime,
                                             fileType = fileType,
                                             status = "downloading",
                                             receivedBytes = downloaded,
@@ -216,13 +288,18 @@ class DownloadForegroundService : Service() {
                         }
                     }
 
-                    val savedUri = saveToDownloads(partFile, fileName, contentType.substringBefore(';'), item.folder)
+                    if (shouldFallbackToYtDlp) {
+                        partFile.delete()
+                        return@use
+                    }
+
+                    val savedUri = saveToDownloads(partFile, fileName, mime, item.folder)
                     partFile.delete()
 
                     db.downloadDao().upsert(
                         item.copy(
                             fileName = fileName,
-                            mimeType = contentType.substringBefore(';'),
+                            mimeType = mime,
                             fileType = fileType,
                             status = "completed",
                             receivedBytes = downloaded,
@@ -238,15 +315,21 @@ class DownloadForegroundService : Service() {
                             .notify(item.id.hashCode(), buildCompletedNotification(fileName))
                     }
                 }
+
+                if (shouldFallbackToYtDlp) {
+                    downloadWithYtDlp(item.copy(url = fallbackUrl), quality, showNotifications)
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                partFile.delete()
+                getYtDlpDir(item.id).deleteRecursively()
                 db.downloadDao().upsert(
                     item.copy(
                         status = "failed",
-                        receivedBytes = downloaded,
+                        receivedBytes = 0L,
                         speedBps = 0L,
-                        errorMessage = e.message ?: "Download failed"
+                        errorMessage = e.message?.take(220) ?: getString(R.string.status_failed)
                     )
                 )
             } finally {
@@ -255,6 +338,99 @@ class DownloadForegroundService : Service() {
             }
         }
         activeJobs[item.id] = job
+    }
+
+    private suspend fun downloadWithYtDlp(
+        item: DownloadEntity,
+        quality: String,
+        showNotifications: Boolean
+    ) {
+        val outputDir = getYtDlpDir(item.id)
+        db.downloadDao().upsert(
+            item.copy(
+                fileType = "media",
+                status = "downloading",
+                receivedBytes = 0L,
+                totalBytes = 100L,
+                speedBps = 0L,
+                errorMessage = null
+            )
+        )
+        if (showNotifications) {
+            NotificationManagerCompat.from(this)
+                .notify(item.id.hashCode(), buildProgressNotification(item.fileName, 0, getString(R.string.status_downloading)))
+        }
+
+        var lastNotifyMs = 0L
+        val resultFile = YtDlpEngine.execute(
+            context = this,
+            processId = item.id,
+            url = item.url,
+            outputDir = outputDir,
+            quality = quality
+        ) { percent ->
+            val now = System.currentTimeMillis()
+            if (now - lastNotifyMs >= 450L || percent >= 100) {
+                lastNotifyMs = now
+                serviceScope.launch {
+                    db.downloadDao().upsert(
+                        item.copy(
+                            fileType = "media",
+                            status = "downloading",
+                            receivedBytes = percent.toLong(),
+                            totalBytes = 100L,
+                            speedBps = 0L,
+                            errorMessage = null
+                        )
+                    )
+                }
+                if (showNotifications) {
+                    NotificationManagerCompat.from(this)
+                        .notify(item.id.hashCode(), buildProgressNotification(item.fileName, percent, "$percent%"))
+                }
+            }
+        }
+
+        val ext = resultFile.extension.lowercase()
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            ?: when (ext) {
+                "mp4" -> "video/mp4"
+                "mkv" -> "video/x-matroska"
+                "webm" -> "video/webm"
+                "mp3" -> "audio/mpeg"
+                "m4a" -> "audio/mp4"
+                "jpg", "jpeg" -> "image/jpeg"
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                else -> "application/octet-stream"
+            }
+        val fileName = resultFile.name
+        val fileSize = resultFile.length()
+        val fileType = FormatUtils.classifyFileType(mime, fileName)
+
+        val savedUri = saveToDownloads(resultFile, fileName, mime, item.folder)
+        outputDir.deleteRecursively()
+        requestedQualities.remove(item.id)
+
+        db.downloadDao().upsert(
+            item.copy(
+                fileName = fileName,
+                mimeType = mime,
+                fileType = fileType,
+                status = "completed",
+                receivedBytes = fileSize,
+                totalBytes = fileSize,
+                speedBps = 0L,
+                localUri = savedUri?.toString(),
+                errorMessage = null,
+                completedAt = System.currentTimeMillis()
+            )
+        )
+
+        if (showNotifications) {
+            NotificationManagerCompat.from(this)
+                .notify(item.id.hashCode(), buildCompletedNotification(fileName))
+        }
     }
 
     private fun saveToDownloads(source: File, fileName: String, mimeType: String, folder: String): Uri? {
@@ -284,11 +460,54 @@ class DownloadForegroundService : Service() {
             targetDir.mkdirs()
             val dest = File(targetDir, fileName)
             source.copyTo(dest, overwrite = true)
+            MediaScannerConnection.scanFile(this, arrayOf(dest.absolutePath), arrayOf(mimeType), null)
             Uri.fromFile(dest)
         }
     }
 
+    private fun resolveFileName(
+        contentDisposition: String?,
+        finalUrl: String,
+        fallback: String,
+        mime: String
+    ): String {
+        if (!contentDisposition.isNullOrBlank()) {
+            val utfMatch = Regex("filename\\*\\s*=\\s*(?:UTF-8'')?([^;\\n]+)", RegexOption.IGNORE_CASE)
+                .find(contentDisposition)?.groupValues?.getOrNull(1)
+            if (!utfMatch.isNullOrBlank()) {
+                val cleaned = runCatching { Uri.decode(utfMatch.trim().trim('"', '\'')) }
+                    .getOrDefault(utfMatch.trim().trim('"', '\''))
+                    .substringAfterLast('/')
+                    .substringAfterLast('\\')
+                    .replace(Regex("[<>:\"/\\\\|?*\\x00-\\x1F]"), "_")
+                    .trim()
+                if (cleaned.isNotBlank()) return cleaned
+            }
+            val asciiMatch = Regex("filename\\s*=\\s*\"?([^\";\\n]+)\"?", RegexOption.IGNORE_CASE)
+                .find(contentDisposition)?.groupValues?.getOrNull(1)
+            if (!asciiMatch.isNullOrBlank()) {
+                val cleaned = asciiMatch.trim()
+                    .substringAfterLast('/')
+                    .substringAfterLast('\\')
+                    .replace(Regex("[<>:\"/\\\\|?*\\x00-\\x1F]"), "_")
+                    .trim()
+                if (cleaned.isNotBlank()) return cleaned
+            }
+        }
+
+        val urlBase = runCatching { Uri.parse(finalUrl).lastPathSegment }
+            .getOrNull()
+            ?.replace(Regex("[<>:\"/\\\\|?*\\x00-\\x1F]"), "_")
+            ?.trim()
+            .orEmpty()
+        val base = urlBase.ifBlank { fallback.ifBlank { "download_${System.currentTimeMillis()}" } }
+        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+        return if (base.contains('.') || ext.isNullOrBlank()) base else "$base.$ext"
+    }
+
     private fun getPartFile(id: String): File = File(filesDir, "parts/$id.part").also { it.parentFile?.mkdirs() }
+
+    private fun getYtDlpDir(id: String): File = File(cacheDir, "ytdl/$id").also { it.mkdirs() }
 
     private fun buildProgressNotification(title: String, percent: Int, speedText: String) =
         NotificationCompat.Builder(this, MyHelperApplication.CHANNEL_DOWNLOADS)
@@ -337,12 +556,14 @@ class DownloadForegroundService : Service() {
         const val ACTION_CANCEL = "com.myhelper.app.action.CANCEL"
         const val EXTRA_ID = "extra_id"
         const val EXTRA_URL = "extra_url"
+        const val EXTRA_QUALITY = "extra_quality"
 
-        fun enqueue(context: Context, id: String, url: String) {
+        fun enqueue(context: Context, id: String, url: String, quality: String = "best") {
             val intent = Intent(context, DownloadForegroundService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_ID, id)
                 putExtra(EXTRA_URL, url)
+                putExtra(EXTRA_QUALITY, quality)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

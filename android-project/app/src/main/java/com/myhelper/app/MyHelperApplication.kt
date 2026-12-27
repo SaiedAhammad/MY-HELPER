@@ -4,11 +4,16 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
+import com.myhelper.app.feature.downloads.YtDlpEngine
+import kotlin.concurrent.thread
 
 class MyHelperApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannels()
+        thread(start = true, isDaemon = true, name = "ytdlp-init") {
+            runCatching { YtDlpEngine.ensureInitialized(this) }
+        }
     }
 
     private fun createNotificationChannels() {

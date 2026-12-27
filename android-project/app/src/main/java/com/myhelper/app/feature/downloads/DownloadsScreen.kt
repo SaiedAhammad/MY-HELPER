@@ -93,7 +93,8 @@ fun DownloadsScreen(
             ) {
                 Icon(
                     Icons.Rounded.Menu,
-                    contentDescription = stringResource(R.string.menu_title)
+                    contentDescription = stringResource(R.string.menu_title),
+                    tint = MaterialTheme.colorScheme.onSurface
                 )
             }
         }
@@ -134,7 +135,12 @@ fun DownloadsScreen(
             contentPadding = PaddingValues(top = 14.dp, bottom = 148.dp)
         ) {
             item {
-                Text(stringResource(R.string.section_active), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(
+                    stringResource(R.string.section_active),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
             }
             if (active.isEmpty()) {
                 item { Text(stringResource(R.string.empty_active), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) }
@@ -146,7 +152,12 @@ fun DownloadsScreen(
 
             item {
                 Spacer(Modifier.height(8.dp))
-                Text(stringResource(R.string.section_finished), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(
+                    stringResource(R.string.section_finished),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
             }
             if (finished.isEmpty()) {
                 item { Text(stringResource(R.string.empty_finished), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) }
@@ -165,6 +176,21 @@ private fun DownloadItemCard(
     context: android.content.Context,
     onDelete: (String) -> Unit
 ) {
+    val statusText = when (item.status) {
+        "queued" -> stringResource(R.string.status_queued)
+        "downloading" -> stringResource(R.string.status_downloading)
+        "paused" -> stringResource(R.string.status_paused)
+        "completed" -> stringResource(R.string.status_completed)
+        "failed" -> stringResource(R.string.status_failed)
+        "cancelled" -> stringResource(R.string.status_cancelled)
+        else -> item.status
+    }
+    val progressMeta = if (item.status == "downloading" && item.totalBytes == 100L) {
+        "${item.receivedBytes.coerceIn(0, 100)}%"
+    } else {
+        FormatUtils.formatBytes(item.receivedBytes)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -173,14 +199,28 @@ private fun DownloadItemCard(
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(22.dp))
             .padding(14.dp)
     ) {
-        Text(item.fileName, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+        Text(
+            item.fileName,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
+            maxLines = 1
+        )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "${item.status} · ${FormatUtils.formatBytes(item.receivedBytes)}" +
+            text = "$statusText · $progressMeta" +
                 if (item.speedBps > 0) " · ${FormatUtils.formatSpeed(item.speedBps)}" else "",
             fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = if (item.status == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (!item.errorMessage.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = item.errorMessage,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
         if (item.status in listOf("downloading", "paused") && item.totalBytes > 0) {
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(

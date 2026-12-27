@@ -17,7 +17,9 @@ import { STRINGS } from './i18n/strings';
 import {
   classifyFileType,
   extractUrlFromSharedText,
+  isHtmlContentType,
   isOnCellularNetwork,
+  isUnsupportedVideoPageUrl,
   isValidHttpUrl,
 } from './utils/format';
 import {
@@ -397,6 +399,12 @@ export default function App() {
         )
           .split(';')[0]
           .trim();
+
+        if (isHtmlContentType(mimeType)) {
+          response.body?.cancel().catch(() => undefined);
+          throw new Error(STRINGS[settingsRef.current.language].htmlWebpageError);
+        }
+
         const acceptsRanges =
           response.headers.get('X-Accept-Ranges') === 'bytes' || response.status === 206;
 
@@ -531,6 +539,11 @@ export default function App() {
         return;
       }
 
+      if (isUnsupportedVideoPageUrl(cleaned)) {
+        setInputError(strings.unsupportedSocialLinkError);
+        return;
+      }
+
       if (settings.wifiOnly && isOnCellularNetwork().blocked) {
         setInputError(strings.wifiOnlyBlocked);
         return;
@@ -563,7 +576,7 @@ export default function App() {
       }
       setUrlInput('');
     },
-    [selectedQuality, settings.downloadFolder, settings.wifiOnly, strings.invalidUrlError, strings.wifiOnlyBlocked, user]
+    [selectedQuality, settings.downloadFolder, settings.wifiOnly, strings.invalidUrlError, strings.unsupportedSocialLinkError, strings.wifiOnlyBlocked, user]
   );
 
   const handlePause = useCallback(

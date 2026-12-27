@@ -11,6 +11,44 @@ const PORT = Number(process.env.PORT || 3000);
 const MAX_REDIRECTS = 5;
 const REQUEST_TIMEOUT_MS = 30_000;
 const RANGE_REGEX = /^bytes=\d+-\d*$/;
+const UNSUPPORTED_VIDEO_HOSTS = [
+  'youtube.com',
+  'youtu.be',
+  'facebook.com',
+  'fb.watch',
+  'fb.com',
+  'instagram.com',
+  'tiktok.com',
+  'twitter.com',
+  'x.com',
+  'vimeo.com',
+  'dailymotion.com',
+  'threads.net',
+  'reddit.com',
+];
+const DIRECT_MEDIA_EXTENSIONS = new Set([
+  'mp4', 'webm', 'mkv', 'mov', 'avi', 'mp3', 'm4a', 'wav', 'ogg', 'flac',
+  'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'svg', 'heic', 'avif',
+  'pdf', 'zip', 'rar', '7z', 'apk', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'csv',
+]);
+
+function isUnsupportedVideoPageUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const lastSeg = parsed.pathname.split('/').filter(Boolean).pop() || '';
+    const ext = lastSeg.includes('.') ? lastSeg.split('.').pop()!.toLowerCase() : '';
+    if (ext && DIRECT_MEDIA_EXTENSIONS.has(ext)) return false;
+    return UNSUPPORTED_VIDEO_HOSTS.some((blocked) => host === blocked || host.endsWith(`.${blocked}`));
+  } catch {
+    return false;
+  }
+}
+
+function isHtmlContentType(contentType: string): boolean {
+  const mime = contentType.split(';')[0].trim().toLowerCase();
+  return mime === 'text/html' || mime === 'application/xhtml+xml';
+}
 
 function isPrivateIpv4(ip: string): boolean {
   const parts = ip.split('.').map(Number);
@@ -209,6 +247,12 @@ async function startServer() {
       res.status(400).json({ error: 'Missing url parameter.' });
       return;
     }
+    if (isUnsupportedVideoPageUrl(targetUrl)) {
+      res.status(422).json({
+        error: 'YouTube, Facebook, Instagram, and TikTok links are protected webpages, not direct video files.',
+      });
+      return;
+    }
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15_000);
@@ -233,6 +277,12 @@ async function startServer() {
       }
 
       const contentType = result.response.headers.get('content-type') || 'application/octet-stream';
+      if (isUnsupportedVideoPageUrl(result.finalUrl) || isHtmlContentType(contentType)) {
+        res.status(422).json({
+          error: 'This link returned a webpage (HTML), not a direct file or media download.',
+        });
+        return;
+      }
       const contentLengthHeader = result.response.headers.get('content-length');
       const contentRangeHeader = result.response.headers.get('content-range');
       let totalBytes: number | null = null;
@@ -275,6 +325,12 @@ async function startServer() {
       res.status(400).json({ error: 'Missing url parameter.' });
       return;
     }
+    if (isUnsupportedVideoPageUrl(targetUrl)) {
+      res.status(422).json({
+        error: 'YouTube, Facebook, Instagram, and TikTok links are protected webpages, not direct video files.',
+      });
+      return;
+    }
 
     const upstreamController = new AbortController();
     const timeout = setTimeout(() => upstreamController.abort(), REQUEST_TIMEOUT_MS);
@@ -312,6 +368,13 @@ async function startServer() {
       }
 
       const contentType = response.headers.get('content-type') || 'application/octet-stream';
+      if (isUnsupportedVideoPageUrl(finalUrl) || isHtmlContentType(contentType)) {
+        response.body?.cancel().catch(() => undefined);
+        res.status(422).json({
+          error: 'This link returned a webpage (HTML), not a direct file or media download.',
+        });
+        return;
+      }
       const contentDisposition = response.headers.get('content-disposition');
       const contentLength = response.headers.get('content-length');
       const contentRange = response.headers.get('content-range');
