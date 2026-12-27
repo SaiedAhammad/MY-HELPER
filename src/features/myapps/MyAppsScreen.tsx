@@ -57,7 +57,25 @@ export const MyAppsScreen: React.FC<MyAppsScreenProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<WebAppItem | null>(null);
   const [pinHelpApp, setPinHelpApp] = useState<WebAppItem | null>(null);
   const [brokenIcons, setBrokenIcons] = useState<Record<string, boolean>>({});
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<{
+    prompt: () => Promise<void>;
+    userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+  } | null>(null);
   const longPressTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(
+        e as unknown as {
+          prompt: () => Promise<void>;
+          userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+        }
+      );
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
 
   useEffect(() => {
     if (openAddTrigger > 0) {
@@ -369,9 +387,20 @@ export const MyAppsScreen: React.FC<MyAppsScreenProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setPinHelpApp(menuApp);
+                onClick={async () => {
+                  const target = menuApp;
                   setMenuApp(null);
+                  if (deferredInstallPrompt) {
+                    try {
+                      await deferredInstallPrompt.prompt();
+                      await deferredInstallPrompt.userChoice;
+                      setDeferredInstallPrompt(null);
+                      return;
+                    } catch {
+                      // Fall through to instructions dialog
+                    }
+                  }
+                  setPinHelpApp(target);
                 }}
                 className="w-full min-h-[46px] px-4 rounded-2xl hover:bg-white/8 text-sm font-semibold flex items-center gap-3 cursor-pointer helper-press"
               >
@@ -409,12 +438,20 @@ export const MyAppsScreen: React.FC<MyAppsScreenProps> = ({
             <p className="mt-2.5 text-sm leading-relaxed app-muted">
               {strings.homeScreenInstructionsBody}
             </p>
-            <div className="mt-5 flex items-center justify-end gap-2">
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+              <a
+                href={`/?launch_app=${encodeURIComponent(pinHelpApp.id)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] px-4 rounded-2xl text-sm font-semibold app-accent-text flex items-center"
+              >
+                {strings.actionOpen}
+              </a>
               <a
                 href={pinHelpApp.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[44px] px-4 rounded-2xl text-sm font-semibold app-accent-text flex items-center"
+                className="min-h-[44px] px-4 rounded-2xl text-sm font-semibold app-muted flex items-center"
               >
                 {strings.openInBrowserTab}
               </a>

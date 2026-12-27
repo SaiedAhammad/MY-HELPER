@@ -5,6 +5,12 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+val injectedGithubRepo = (project.findProperty("githubRepo") as? String).orEmpty()
+val injectedVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 1
+val injectedVersionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.0.0"
+val releaseKeystoreFile = System.getenv("SIGNING_STORE_FILE")?.let { file(it) }
+val hasReleaseKeystore = releaseKeystoreFile != null && releaseKeystoreFile.exists()
+
 android {
     namespace = "com.myhelper.app"
     compileSdk = 35
@@ -13,15 +19,30 @@ android {
         applicationId = "com.myhelper.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = injectedVersionCode
+        versionName = injectedVersionName
 
+        buildConfigField("String", "GITHUB_REPO", "\"$injectedGithubRepo\"")
         resourceConfigurations += listOf("en", "bn")
+    }
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

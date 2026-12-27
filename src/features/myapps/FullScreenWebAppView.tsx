@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ExternalLink, MoreVertical, RotateCw, X } from 'lucide-react';
+import { ArrowLeft, ExternalLink, LogOut, MoreVertical, RotateCw, X } from 'lucide-react';
 import { WebAppItem } from '../../types/app';
 import { StringResources } from '../../i18n/strings';
 
@@ -7,12 +7,18 @@ interface FullScreenWebAppViewProps {
   app: WebAppItem;
   strings: StringResources;
   onExit: () => void;
+  onLogout?: () => void;
+  logoutLabel?: string;
+  noteText?: string;
 }
 
 export const FullScreenWebAppView: React.FC<FullScreenWebAppViewProps> = ({
   app,
   strings,
   onExit,
+  onLogout,
+  logoutLabel,
+  noteText,
 }) => {
   const [reloadKey, setReloadKey] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -43,13 +49,13 @@ export const FullScreenWebAppView: React.FC<FullScreenWebAppViewProps> = ({
           type="button"
           onClick={() => setMenuOpen((prev) => !prev)}
           aria-label={app.name}
-          className="w-10 h-10 rounded-full bg-[#0C1230]/72 hover:bg-[#0C1230]/90 text-white backdrop-blur-md border border-white/18 shadow-lg flex items-center justify-center cursor-pointer"
+          className="w-10 h-10 rounded-full bg-[#0C1230]/80 hover:bg-[#0C1230]/95 text-white backdrop-blur-md border border-white/25 shadow-lg flex items-center justify-center cursor-pointer"
         >
           {menuOpen ? <X className="w-4 h-4" /> : <MoreVertical className="w-4 h-4" />}
         </button>
 
         {menuOpen && (
-          <div className="mt-2 w-60 rounded-2xl bg-[#17204A]/95 backdrop-blur-xl border border-white/12 p-2 shadow-2xl text-white">
+          <div className="mt-2 w-64 rounded-2xl bg-[#17204A]/95 backdrop-blur-xl border border-white/15 p-2 shadow-2xl text-white">
             <div className="px-3 py-2 text-xs text-[#9FB0D4] truncate border-b border-white/10">
               {app.name}
             </div>
@@ -72,6 +78,19 @@ export const FullScreenWebAppView: React.FC<FullScreenWebAppViewProps> = ({
               <RotateCw className="w-4 h-4 text-[#7FF0E8]" />
               {strings.webViewReload}
             </button>
+            {onLogout && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onLogout();
+                }}
+                className="w-full min-h-[42px] px-3 rounded-xl hover:bg-rose-500/20 text-sm font-medium text-rose-300 flex items-center gap-2.5 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                {logoutLabel || strings.aiLogout}
+              </button>
+            )}
             <a
               href={app.url}
               target="_blank"
@@ -82,7 +101,7 @@ export const FullScreenWebAppView: React.FC<FullScreenWebAppViewProps> = ({
               {strings.openInBrowserTab}
             </a>
             <p className="mt-1 px-3 py-2 text-[11px] leading-snug text-[#9FB0D4] border-t border-white/10">
-              {strings.webViewBlockedNote}
+              {noteText || strings.webViewBlockedNote}
             </p>
           </div>
         )}

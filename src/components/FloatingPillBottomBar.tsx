@@ -67,8 +67,8 @@ export const FloatingPillBottomBar: React.FC<FloatingPillBottomBarProps> = ({
               aria-current={isSelected ? 'page' : undefined}
               className={`relative flex flex-col items-center justify-center h-[60px] rounded-full cursor-pointer select-none helper-press ${
                 isSelected
-                  ? 'app-accent-text'
-                  : 'app-muted hover:text-[var(--app-text)]'
+                  ? 'app-accent-text drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]'
+                  : 'text-[#16224A]/85 dark:text-white/90 hover:text-[#16224A] dark:hover:text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.25)]'
               }`}
             >
               {pulseTab === item.id && (

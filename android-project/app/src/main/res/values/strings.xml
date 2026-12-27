@@ -69,7 +69,16 @@
     <string name="notifications">Notifications</string>
     <string name="clear_web_data">Clear web data and logins</string>
     <string name="clear_web_data_confirm">Clear all saved WebView cookies, logins, and cache?</string>
-    <string name="version_label">Version 1.0.0 · Phase 1</string>
-    <string name="local_only_note">Personal helper app. No ads, no tracking, no accounts.</string>
+    <string name="version_label">Version 1.0.0 · Personal Edition</string>
+    <string name="local_only_note">Personal helper app. No ads, no tracking.</string>
+    <string name="github_updates_title">GitHub APK Updates</string>
+    <string name="github_updates_hint">Check your GitHub Releases for a newer APK and download it directly.</string>
+    <string name="check_updates">Check for updates</string>
+    <string name="download_latest_apk">Download latest APK</string>
+    <string name="update_checking">Checking GitHub…</string>
+    <string name="update_up_to_date">You are on the latest version</string>
+    <string name="update_available">New version available</string>
+    <string name="update_repo_missing">Built without a GitHub repository link yet.</string>
+    <string name="update_check_failed">Could not check updates right now.</string>
     <string name="notification_channel_downloads">Downloads</string>
 </resources>

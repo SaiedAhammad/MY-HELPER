@@ -5,6 +5,7 @@ import {
   Home,
   LayoutGrid,
   LogOut,
+  RefreshCw,
   Settings,
   Sparkles,
   X,
@@ -20,6 +21,7 @@ interface TopMenuDrawerProps {
   user: User | null;
   activeTab: TabId;
   onNavigate: (tab: TabId) => void;
+  onSwitchAccount: () => void;
   onSignOut: () => void;
   onDownloadAndroidZip: () => void;
 }
@@ -31,6 +33,7 @@ export const TopMenuDrawer: React.FC<TopMenuDrawerProps> = ({
   user,
   activeTab,
   onNavigate,
+  onSwitchAccount,
   onSignOut,
   onDownloadAndroidZip,
 }) => {
@@ -154,17 +157,30 @@ export const TopMenuDrawer: React.FC<TopMenuDrawerProps> = ({
                 <p className="text-[11px] app-muted truncate">{user.email}</p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onSignOut();
-              }}
-              className="mt-3 w-full min-h-[42px] px-3.5 rounded-2xl text-rose-500 hover:bg-rose-500/10 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer helper-press"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>{strings.menuSignOut}</span>
-            </button>
+            <div className="mt-3 flex flex-col gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onSwitchAccount();
+                }}
+                className="w-full min-h-[42px] px-3.5 rounded-2xl app-accent-soft text-xs font-bold flex items-center justify-center gap-2 cursor-pointer helper-press"
+              >
+                <RefreshCw className="w-4 h-4" />
+                <span>{strings.menuSwitchAccount}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onSignOut();
+                }}
+                className="w-full min-h-[42px] px-3.5 rounded-2xl text-rose-500 hover:bg-rose-500/10 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer helper-press"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>{strings.menuSignOut}</span>
+              </button>
+            </div>
           </div>
         )}
       </aside>

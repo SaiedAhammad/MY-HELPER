@@ -97,8 +97,20 @@ service cloud.firestore {
         && data.keys().hasOnly(['ownerId', 'serviceId', 'signedIn', 'updatedAt'])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && data.serviceId is string && data.serviceId == serviceId
-        && data.serviceId in ['chatgpt', 'claude', 'perplexity', 'gemini', 'notebooklm']
+        && isValidId(data.serviceId)
         && data.signedIn is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomAi(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'url', 'accentHex', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'url', 'iconUrl', 'accentHex', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.url is string && data.url.size() >= 8 && data.url.size() <= 2048
+        && data.accentHex is string && data.accentHex.size() <= 16
+        && (!('iconUrl' in data) || (data.iconUrl is string && data.iconUrl.size() <= 2048))
+        && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
@@ -170,6 +182,24 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['signedIn', 'updatedAt']);
         allow delete: if isVerified() && isValidId(userId) && isValidId(serviceId) && isOwner(userId);
+      }
+
+      match /custom_ai/{aiId} {
+        allow get: if isValidId(userId) && isValidId(aiId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerified() && isValidId(userId) && isValidId(aiId) && isOwner(userId)
+          && isValidCustomAi(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(userId) && isValidId(aiId) && isOwner(userId)
+          && isValidCustomAi(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'url', 'iconUrl', 'accentHex', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(userId) && isValidId(aiId) && isOwner(userId);
       }
     }
   }

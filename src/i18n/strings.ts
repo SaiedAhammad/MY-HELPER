@@ -13,6 +13,7 @@ export interface StringResources {
   menuOpenSettings: string;
   menuAccount: string;
   menuCloudSynced: string;
+  menuSwitchAccount: string;
   menuSignOut: string;
   menuAndroidZip: string;
 
@@ -97,6 +98,14 @@ export interface StringResources {
   // AI Hub
   aiHubTitle: string;
   aiHubSubtitle: string;
+  aiAddBtn: string;
+  aiAddModalTitle: string;
+  aiNameLabel: string;
+  aiNamePlaceholder: string;
+  aiUrlLabel: string;
+  aiUrlPlaceholder: string;
+  aiRemoveTitle: string;
+  aiRemoveBody: string;
   aiOpen: string;
   aiLogout: string;
   aiMarkSignedIn: string;
@@ -105,6 +114,7 @@ export interface StringResources {
   aiSessionNote: string;
   aiOpenedNotice: string;
   aiLogoutNotice: string;
+  aiInAppBlockedNote: string;
 
   // My Apps
   myAppsTitle: string;
@@ -177,6 +187,19 @@ export interface StringResources {
   folderDialogTitle: string;
   folderInputLabel: string;
   folderSaveBtn: string;
+  githubUpdatesTitle: string;
+  githubUpdatesHint: string;
+  githubRepoLabel: string;
+  githubRepoPlaceholder: string;
+  githubSaveRepo: string;
+  githubCheckUpdate: string;
+  githubChecking: string;
+  githubDownloadApk: string;
+  githubUpToDate: string;
+  githubUpdateFound: string;
+  githubInvalidRepo: string;
+  githubCheckFailed: string;
+  githubNoReleaseYet: string;
 }
 
 export function getQualityLabel(strings: StringResources, q: DownloadQuality): string {
@@ -201,10 +224,11 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     navMyApps: 'My Apps',
     navSettings: 'Settings',
     menuTitle: 'Menu',
-    menuTools: 'Tools',
-    menuOpenSettings: 'Settings & Tools',
+    menuTools: 'Settings',
+    menuOpenSettings: 'Settings',
     menuAccount: 'Google Account',
     menuCloudSynced: 'Synced to cloud',
+    menuSwitchAccount: 'Switch account',
     menuSignOut: 'Sign out',
     menuAndroidZip: 'Android Source (.zip)',
 
@@ -284,15 +308,24 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     storageSavedNote: 'Download records stay synced in your Google account even after reinstalling.',
 
     aiHubTitle: 'AI Hub',
-    aiHubSubtitle: 'One-click access to major AI tools. Log in once and stay signed in; log out anytime per tool.',
+    aiHubSubtitle: 'One-click AI access inside My Helper. Add more AIs with +, keep logins saved, and log out anytime.',
+    aiAddBtn: 'Add AI',
+    aiAddModalTitle: 'Add AI tool',
+    aiNameLabel: 'AI name',
+    aiNamePlaceholder: 'Example: DeepSeek, Grok, Copilot',
+    aiUrlLabel: 'Website link',
+    aiUrlPlaceholder: 'https://chat.deepseek.com',
+    aiRemoveTitle: 'Remove AI?',
+    aiRemoveBody: 'This removes the custom AI shortcut from your AI Hub.',
     aiOpen: 'Open',
     aiLogout: 'Log out',
     aiMarkSignedIn: 'Keep signed in',
-    aiStatusSignedIn: 'Session active',
+    aiStatusSignedIn: 'Active',
     aiStatusReady: 'Tap to open',
-    aiSessionNote: 'For security, AI platforms open in your browser with persistent login cookies here and inside WebView on Android.',
-    aiOpenedNotice: 'opened. Your login stays saved by your browser.',
+    aiSessionNote: 'AI tools open inside the app frame here. If a provider blocks web frames, tap the top-right menu inside the view to open it directly. On Android WebView, logins persist seamlessly inside the app.',
+    aiOpenedNotice: 'opened inside My Helper.',
     aiLogoutNotice: 'Sign-out page opened for',
+    aiInAppBlockedNote: 'If this AI blocks web frames, use the corner menu → Open in new tab. In the native Android app, it opens directly inside WebView.',
 
     myAppsTitle: 'My Apps',
     addAppBtn: 'Add app',
@@ -363,6 +396,19 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     folderDialogTitle: 'Download folder path',
     folderInputLabel: 'Folder name',
     folderSaveBtn: 'Save',
+    githubUpdatesTitle: 'GitHub APK Download & Updates',
+    githubUpdatesHint: 'Push this project to GitHub once—GitHub Actions automatically builds the installable APK with no Android Studio needed. Enter your repo below to download or check updates anytime.',
+    githubRepoLabel: 'GitHub repo (owner/repo or URL)',
+    githubRepoPlaceholder: 'username/my-helper',
+    githubSaveRepo: 'Save repo',
+    githubCheckUpdate: 'Check updates',
+    githubChecking: 'Checking...',
+    githubDownloadApk: 'Download latest APK',
+    githubUpToDate: 'Latest release ready',
+    githubUpdateFound: 'Update available',
+    githubInvalidRepo: 'Enter a valid GitHub repo like username/my-helper.',
+    githubCheckFailed: 'Could not reach GitHub releases right now.',
+    githubNoReleaseYet: 'No APK release published yet. Run Actions → Build & Release Android APK on GitHub first.',
   },
   bn: {
     appName: 'মাই হেলপার',
@@ -373,10 +419,11 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     navMyApps: 'আমার অ্যাপ',
     navSettings: 'সেটিংস',
     menuTitle: 'মেনু',
-    menuTools: 'টুলস',
-    menuOpenSettings: 'সেটিংস ও টুলস',
+    menuTools: 'সেটিংস',
+    menuOpenSettings: 'সেটিংস',
     menuAccount: 'Google অ্যাকাউন্ট',
     menuCloudSynced: 'ক্লাউডে সংরক্ষিত',
+    menuSwitchAccount: 'অ্যাকাউন্ট পরিবর্তন',
     menuSignOut: 'লগ আউট',
     menuAndroidZip: 'অ্যান্ড্রয়েড সোর্স (.zip)',
 
@@ -456,15 +503,24 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     storageSavedNote: 'অ্যাপ মুছে ফেললেও ডাউনলোডের রেকর্ড Google অ্যাকাউন্টে নিরাপদ থাকে।',
 
     aiHubTitle: 'AI Hub',
-    aiHubSubtitle: 'এক ক্লিকে সব প্রধান AI ব্যবহার করুন। একবার লগইন করলে আর বারবার লগইন করতে হবে না; চাইলে যেকোনো সময় লগ আউট করুন।',
+    aiHubSubtitle: 'এক ক্লিকে অ্যাপের ভেতরেই AI ব্যবহার করুন। + দিয়ে আরও AI যোগ করুন, লগইন সেভ রাখুন ও চাইলে লগ আউট করুন।',
+    aiAddBtn: 'AI যোগ করুন',
+    aiAddModalTitle: 'নতুন AI যোগ করুন',
+    aiNameLabel: 'AI-এর নাম',
+    aiNamePlaceholder: 'যেমন: DeepSeek, Grok, Copilot',
+    aiUrlLabel: 'ওয়েবসাইট লিংক',
+    aiUrlPlaceholder: 'https://chat.deepseek.com',
+    aiRemoveTitle: 'AI মুছবেন?',
+    aiRemoveBody: 'এই কাস্টম AI শর্টকাটটি AI Hub থেকে মুছে যাবে।',
     aiOpen: 'খুলুন',
     aiLogout: 'লগ আউট',
     aiMarkSignedIn: 'লগইন চালু রাখুন',
-    aiStatusSignedIn: 'লগইন সক্রিয়',
+    aiStatusSignedIn: 'সক্রিয়',
     aiStatusReady: 'খুলতে চাপুন',
-    aiSessionNote: 'নিরাপত্তার কারণে AI সাইটগুলো ব্রাউজারে persistent লগইন সহ খোলে; নেটিভ অ্যান্ড্রয়েড অ্যাপে সরাসরি WebView-তে খুলবে।',
-    aiOpenedNotice: 'খোলা হয়েছে। আপনার লগইন ব্রাউজারে সেভ থাকবে।',
+    aiSessionNote: 'AI সাইটগুলো এখানে অ্যাপের ভেতরেই খোলে। কোনো সাইট ওয়েব ফ্রেম আটকে রাখলে উপরের কোণার মেনু থেকে খুলতে পারবেন। নেটিভ অ্যান্ড্রয়েড অ্যাপের WebView-তে সব লগইন স্থায়ীভাবে সেভ থাকে।',
+    aiOpenedNotice: 'অ্যাপের ভেতরে খোলা হয়েছে।',
     aiLogoutNotice: 'লগ আউট পেজ খোলা হয়েছে:',
+    aiInAppBlockedNote: 'এই সাইটটি ওয়েব ফ্রেম আটকে রাখলে উপরের কোণার মেনু থেকে নতুন ট্যাবে খুলুন। নেটিভ অ্যান্ড্রয়েড অ্যাপে এটি সরাসরি WebView-তে খুলবে।',
 
     myAppsTitle: 'আমার অ্যাপ',
     addAppBtn: 'অ্যাপ যোগ করুন',
@@ -535,5 +591,18 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     folderDialogTitle: 'ডাউনলোড ফোল্ডারের নাম',
     folderInputLabel: 'ফোল্ডার',
     folderSaveBtn: 'সেভ করুন',
+    githubUpdatesTitle: 'GitHub থেকে সরাসরি APK ডাউনলোড ও আপডেট',
+    githubUpdatesHint: 'Android Studio ছাড়াই GitHub Actions অটোমেটিক APK বানিয়ে দেয়। একবার রিপোর নাম সেভ করলে এখান থেকেই সরাসরি সর্বশেষ APK ডাউনলোড ও আপডেট চেক করতে পারবেন।',
+    githubRepoLabel: 'GitHub রিপোজিটরি (owner/repo বা লিংক)',
+    githubRepoPlaceholder: 'username/my-helper',
+    githubSaveRepo: 'সেভ করুন',
+    githubCheckUpdate: 'আপডেট চেক',
+    githubChecking: 'চেক হচ্ছে...',
+    githubDownloadApk: 'সর্বশেষ APK ডাউনলোড',
+    githubUpToDate: 'সর্বশেষ ভার্সন রেডি',
+    githubUpdateFound: 'নতুন ভার্সন পাওয়া গেছে',
+    githubInvalidRepo: 'সঠিক GitHub রিপোর নাম দিন, যেমন: username/my-helper',
+    githubCheckFailed: 'এই মুহূর্তে GitHub থেকে তথ্য আনা যায়নি।',
+    githubNoReleaseYet: 'এখনো কোনো APK Release তৈরি হয়নি। GitHub → Actions থেকে একবার বিল্ড চালু করুন।',
   },
 };

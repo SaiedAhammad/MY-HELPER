@@ -1,5 +1,7 @@
 package com.myhelper.app.feature.settings
 
+import android.content.Intent
+import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import androidx.appcompat.app.AppCompatDelegate
@@ -37,19 +39,43 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.os.LocaleListCompat
+import com.myhelper.app.BuildConfig
 import com.myhelper.app.R
 import com.myhelper.app.core.data.SettingsDataStore
 import com.myhelper.app.core.data.UserSettings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
 
 @Composable
 fun SettingsScreen(
     settings: UserSettings,
     store: SettingsDataStore
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showClearConfirm by remember { mutableStateOf(false) }
+    var updateStatus by remember { mutableStateOf<String?>(null) }
+    var latestApkUrl by remember {
+        mutableStateOf(
+            if (BuildConfig.GITHUB_REPO.isNotBlank()) {
+                "https://github.com/${BuildConfig.GITHUB_REPO}/releases/latest/download/MyHelper-latest.apk"
+            } else {
+                ""
+            }
+        )
+    }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    val checkingLabel = stringResource(R.string.update_checking)
+    val upToDateLabel = stringResource(R.string.update_up_to_date)
+    val updateAvailableLabel = stringResource(R.string.update_available)
+    val repoMissingLabel = stringResource(R.string.update_repo_missing)
+    val checkFailedLabel = stringResource(R.string.update_check_failed)
 
     Column(
         modifier = Modifier
@@ -153,8 +179,86 @@ fun SettingsScreen(
 
         SectionCard(title = stringResource(R.string.section_about)) {
             Text(stringResource(R.string.app_name), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-            Text(stringResource(R.string.version_label), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Text("v${BuildConfig.VERSION_NAME}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Text(stringResource(R.string.local_only_note), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+
+            Spacer(Modifier.height(8.dp))
+            Text(stringResource(R.string.github_updates_title), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(stringResource(R.string.github_updates_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+
+            if (updateStatus != null) {
+                Text(updateStatus!!, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = !checkingUpdate,
+                    onClick = {
+                        val repo = BuildConfig.GITHUB_REPO.trim()
+                        if (repo.isBlank()) {
+                            updateStatus = repoMissingLabel
+                            return@Button
+                        }
+                        checkingUpdate = true
+                        updateStatus = checkingLabel
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val client = OkHttpClient()
+                                    val req = Request.Builder()
+                                        .url("https://api.github.com/repos/$repo/releases/latest")
+                                        .header("Accept", "application/vnd.github+json")
+                                        .build()
+                                    client.newCall(req).execute().use { res ->
+                                        if (!res.isSuccessful) error("HTTP ${res.code}")
+                                        val body = res.body?.string().orEmpty()
+                                        val json = JSONObject(body)
+                                        val tag = json.optString("tag_name", "").removePrefix("v")
+                                        val assets = json.optJSONArray("assets")
+                                        var apkUrl = "https://github.com/$repo/releases/latest/download/MyHelper-latest.apk"
+                                        if (assets != null) {
+                                            for (i in 0 until assets.length()) {
+                                                val asset = assets.getJSONObject(i)
+                                                val name = asset.optString("name", "")
+                                                val url = asset.optString("browser_download_url", "")
+                                                if (name.endsWith(".apk") && url.startsWith("https://")) {
+                                                    apkUrl = url
+                                                    if (name == "MyHelper-latest.apk") break
+                                                }
+                                            }
+                                        }
+                                        tag to apkUrl
+                                    }
+                                }
+                            }
+                            checkingUpdate = false
+                            result.onSuccess { (tag, url) ->
+                                latestApkUrl = url
+                                updateStatus = if (tag.isNotBlank() && tag != BuildConfig.VERSION_NAME) {
+                                    "$updateAvailableLabel (v$tag)"
+                                } else {
+                                    "$upToDateLabel (v${BuildConfig.VERSION_NAME})"
+                                }
+                            }.onFailure {
+                                updateStatus = checkFailedLabel
+                            }
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.check_updates))
+                }
+
+                if (latestApkUrl.isNotBlank()) {
+                    TextButton(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(latestApkUrl))
+                            context.startActivity(intent)
+                        }
+                    ) {
+                        Text(stringResource(R.string.download_latest_apk), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
         }
     }
 

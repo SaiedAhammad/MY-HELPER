@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './config';
 import {
+  AiServiceDefinition,
   AiServiceId,
   AppSettings,
   DEFAULT_SETTINGS,
@@ -25,6 +26,7 @@ export interface CloudUserBundle {
   settings: AppSettings;
   downloads: DownloadItem[];
   webApps: WebAppItem[];
+  customAis: AiServiceDefinition[];
   aiSessions: Record<AiServiceId, boolean>;
 }
 
@@ -186,6 +188,41 @@ export async function loadCloudBundle(uid: string): Promise<CloudUserBundle> {
     handleFirestoreError(err, OperationType.LIST, webAppsPath);
   }
 
+  const customAiPath = `users/${uid}/custom_ai`;
+  let customAis: AiServiceDefinition[] = [];
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'custom_ai'),
+      where('ownerId', '==', uid),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    customAis = snap.docs
+      .map((d) => {
+        const data = d.data();
+        const rawUrl = String(data.url || '');
+        let domain = rawUrl;
+        try {
+          domain = new URL(rawUrl).hostname.replace(/^www\./, '');
+        } catch {
+          // Keep rawUrl fallback
+        }
+        return {
+          id: d.id,
+          name: String(data.name || ''),
+          url: rawUrl,
+          logoutUrl: rawUrl,
+          domain,
+          accentHex: String(data.accentHex || '#1B8A8F'),
+          iconUrl: typeof data.iconUrl === 'string' ? data.iconUrl : undefined,
+          isCustom: true,
+        } as AiServiceDefinition;
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, customAiPath);
+  }
+
   const aiPath = `users/${uid}/aihub`;
   const aiSessions: Record<AiServiceId, boolean> = {
     chatgpt: false,
@@ -198,13 +235,13 @@ export async function loadCloudBundle(uid: string): Promise<CloudUserBundle> {
     const q = query(
       collection(db, 'users', uid, 'aihub'),
       where('ownerId', '==', uid),
-      limit(20)
+      limit(100)
     );
     const snap = await getDocs(q);
     snap.docs.forEach((d) => {
       const data = d.data();
-      const sid = data.serviceId as AiServiceId;
-      if (sid in aiSessions) {
+      const sid = typeof data.serviceId === 'string' ? data.serviceId : d.id;
+      if (sid && /^[a-zA-Z0-9_-]{1,128}$/.test(sid)) {
         aiSessions[sid] = Boolean(data.signedIn);
       }
     });
@@ -212,7 +249,7 @@ export async function loadCloudBundle(uid: string): Promise<CloudUserBundle> {
     handleFirestoreError(err, OperationType.LIST, aiPath);
   }
 
-  return { settings, downloads, webApps, aiSessions };
+  return { settings, downloads, webApps, customAis, aiSessions };
 }
 
 export async function upsertDownloadRecord(uid: string, item: DownloadItem): Promise<void> {
@@ -319,8 +356,9 @@ export async function setAiHubSessionState(
   signedIn: boolean
 ): Promise<void> {
   if (!auth.currentUser || auth.currentUser.uid !== uid) return;
-  const path = `users/${uid}/aihub/${serviceId}`;
-  const ref = doc(db, 'users', uid, 'aihub', serviceId);
+  const docId = safeId(serviceId);
+  const path = `users/${uid}/aihub/${docId}`;
+  const ref = doc(db, 'users', uid, 'aihub', docId);
   try {
     const snap = await getDoc(ref);
     if (snap.exists()) {
@@ -328,12 +366,59 @@ export async function setAiHubSessionState(
     } else {
       await setDoc(ref, {
         ownerId: uid,
-        serviceId,
+        serviceId: docId,
         signedIn,
         updatedAt: serverTimestamp(),
       });
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function upsertCustomAiRecord(
+  uid: string,
+  item: AiServiceDefinition
+): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid) return;
+  const docId = safeId(item.id);
+  const path = `users/${uid}/custom_ai/${docId}`;
+  const ref = doc(db, 'users', uid, 'custom_ai', docId);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const patch: Record<string, unknown> = {
+        name: item.name.slice(0, 80),
+        url: item.url.slice(0, 2048),
+        accentHex: item.accentHex.slice(0, 16),
+        updatedAt: serverTimestamp(),
+      };
+      if (item.iconUrl) patch.iconUrl = item.iconUrl.slice(0, 2048);
+      await updateDoc(ref, patch);
+    } else {
+      const payload: Record<string, unknown> = {
+        ownerId: uid,
+        name: item.name.slice(0, 80),
+        url: item.url.slice(0, 2048),
+        accentHex: item.accentHex.slice(0, 16),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (item.iconUrl) payload.iconUrl = item.iconUrl.slice(0, 2048);
+      await setDoc(ref, payload);
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removeCustomAiRecord(uid: string, id: string): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid) return;
+  const docId = safeId(id);
+  const path = `users/${uid}/custom_ai/${docId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'custom_ai', docId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }

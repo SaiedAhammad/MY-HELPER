@@ -3,7 +3,7 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 export type TabId = 'home' | 'downloads' | 'aihub' | 'myapps' | 'settings';
 export type DownloadType = 'image' | 'media' | 'document' | 'other';
 export type DownloadQuality = 'best' | '8k' | '4k' | '1080p' | '720p' | '480p' | 'audio';
-export type AiServiceId = 'chatgpt' | 'claude' | 'perplexity' | 'gemini' | 'notebooklm';
+export type AiServiceId = string;
 
 export type DownloadStatus =
   | 'queued'
@@ -50,6 +50,8 @@ export interface AiServiceDefinition {
   logoutUrl: string;
   domain: string;
   accentHex: string;
+  iconUrl?: string;
+  isCustom?: boolean;
 }
 
 export const AI_HUB_SERVICES: AiServiceDefinition[] = [
@@ -91,7 +93,7 @@ export const AI_HUB_SERVICES: AiServiceDefinition[] = [
     url: 'https://notebooklm.google.com',
     logoutUrl: 'https://accounts.google.com/Logout',
     domain: 'notebooklm.google.com',
-    accentHex: '#7FF0E8',
+    accentHex: '#1B8A8F',
   },
 ];
 

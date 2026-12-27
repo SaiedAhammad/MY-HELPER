@@ -134,25 +134,25 @@ html.dark[data-theme-mode="dark"] .soft-3d-card {
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-/* Truly transparent glass pill dock — no solid color wash behind icons */
+/* Balanced transparent frosted glass pill dock — crystal legible even over glowing orb */
 .transparent-pill-dock {
-  background-color: rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  border: 1px solid rgba(22, 34, 74, 0.14);
+  background-color: rgba(255, 255, 255, 0.56);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(22, 34, 74, 0.16);
   box-shadow:
-    0 14px 36px -12px rgba(22, 34, 74, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    0 16px 38px -10px rgba(22, 34, 74, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
 }
 
 html.dark .transparent-pill-dock {
-  background-color: rgba(0, 0, 0, 0.14);
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background-color: rgba(10, 12, 20, 0.58);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   box-shadow:
-    0 16px 40px -12px rgba(0, 0, 0, 0.68),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    0 18px 42px -10px rgba(0, 0, 0, 0.82),
+    inset 0 1px 0 rgba(255, 255, 255, 0.20);
 }
 
 .download-orb-light {

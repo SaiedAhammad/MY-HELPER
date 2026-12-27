@@ -198,7 +198,9 @@
         },
         "serviceId": {
           "type": "string",
-          "enum": ["chatgpt", "claude", "perplexity", "gemini", "notebooklm"]
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "signedIn": {
           "type": "boolean"
@@ -209,6 +211,46 @@
         }
       },
       "required": ["ownerId", "serviceId", "signedIn", "updatedAt"]
+    },
+    "CustomAiService": {
+      "title": "CustomAiService",
+      "description": "User-added custom AI tool inside AI Hub with fetched main logo URL.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "url": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 2048
+        },
+        "iconUrl": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "accentHex": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "url", "accentHex", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -227,6 +269,10 @@
     "/users/{userId}/aihub/{serviceId}": {
       "schema": { "$ref": "#/entities/AiHubSession" },
       "description": "Owner-only AI Hub session status records."
+    },
+    "/users/{userId}/custom_ai/{aiId}": {
+      "schema": { "$ref": "#/entities/CustomAiService" },
+      "description": "Owner-only custom AI services added inside AI Hub."
     }
   }
 }

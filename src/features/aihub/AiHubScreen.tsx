@@ -1,17 +1,32 @@
-import React, { useState } from 'react';
-import { CheckCircle2, ExternalLink, LogOut, Menu } from 'lucide-react';
-import { AI_HUB_SERVICES, AiServiceId } from '../../types/app';
+import React, { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  ExternalLink,
+  LogOut,
+  Menu,
+  Plus,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { AiServiceDefinition, AiServiceId } from '../../types/app';
 import { StringResources } from '../../i18n/strings';
+import { getFaviconUrl, normalizeWebAppUrl } from '../../utils/format';
+import { loadAiLogoCache, saveAiLogoCache } from '../../utils/storage';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 
 interface AiHubScreenProps {
   strings: StringResources;
+  services: AiServiceDefinition[];
   sessions: Record<AiServiceId, boolean>;
-  onOpenService: (serviceId: AiServiceId) => void;
-  onLogoutService: (serviceId: AiServiceId) => void;
+  onOpenService: (service: AiServiceDefinition) => void;
+  onLogoutService: (service: AiServiceDefinition) => void;
+  onAddCustomAi: (name: string, url: string, iconUrl?: string) => void;
+  onDeleteCustomAi: (id: string) => void;
   onOpenMenu: () => void;
 }
 
-function AiBrandMark({ id }: { id: AiServiceId }) {
+function AiBrandMark({ id, name }: { id: AiServiceId; name: string }) {
   switch (id) {
     case 'chatgpt':
       return (
@@ -46,22 +61,112 @@ function AiBrandMark({ id }: { id: AiServiceId }) {
           <path d="M10.5 17a1.5 1.5 0 0 1 3 0" />
         </svg>
       );
+    default: {
+      const initial = name.trim().charAt(0).toUpperCase();
+      return initial ? (
+        <span className="text-xl font-extrabold">{initial}</span>
+      ) : (
+        <Sparkles className="w-6 h-6" />
+      );
+    }
   }
 }
 
 export const AiHubScreen: React.FC<AiHubScreenProps> = ({
   strings,
+  services,
   sessions,
   onOpenService,
   onLogoutService,
+  onAddCustomAi,
+  onDeleteCustomAi,
   onOpenMenu,
 }) => {
   const [pulseId, setPulseId] = useState<AiServiceId | null>(null);
+  const [logoCache, setLogoCache] = useState<Record<string, string>>(() => loadAiLogoCache());
+  // Tracks fallback stage per service: 0 = primary fetched logo, 1 = google s2 favicon, 2 = inline vector mark
+  const [logoStage, setLogoStage] = useState<Record<string, number>>({});
+
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [nameInput, setNameInput] = useState('');
+  const [urlInput, setUrlInput] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<AiServiceDefinition | null>(null);
+
+  // Automatically fetch real main logos for built-in & custom AI services
+  useEffect(() => {
+    let cancelled = false;
+    const missing = services.filter((svc) => !svc.iconUrl && !logoCache[svc.id]);
+    if (missing.length === 0) return;
+
+    const fetchLogos = async () => {
+      const updates: Record<string, string> = {};
+      await Promise.all(
+        missing.map(async (svc) => {
+          try {
+            const res = await fetch(`/api/site-icon?url=${encodeURIComponent(svc.url)}`);
+            if (!res.ok) return;
+            const data = await res.json();
+            if (typeof data?.iconUrl === 'string' && data.iconUrl.startsWith('http')) {
+              updates[svc.id] = data.iconUrl;
+            }
+          } catch {
+            // Leave empty so stage fallback uses favicon/vector
+          }
+        })
+      );
+
+      if (!cancelled && Object.keys(updates).length > 0) {
+        setLogoCache((prev) => {
+          const next = { ...prev, ...updates };
+          saveAiLogoCache(next);
+          return next;
+        });
+      }
+    };
+
+    fetchLogos();
+    return () => {
+      cancelled = true;
+    };
+  }, [services, logoCache]);
+
+  const handleSaveCustomAi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = nameInput.trim();
+    const normalizedUrl = normalizeWebAppUrl(urlInput);
+    if (!cleanName || !normalizedUrl) {
+      setFormError(strings.invalidUrlError);
+      return;
+    }
+
+    setSaving(true);
+    setFormError(null);
+    let resolvedIcon: string | undefined;
+    try {
+      const res = await fetch(`/api/site-icon?url=${encodeURIComponent(normalizedUrl)}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (typeof data?.iconUrl === 'string' && data.iconUrl.startsWith('http')) {
+          resolvedIcon = data.iconUrl;
+        }
+      }
+    } catch {
+      resolvedIcon = getFaviconUrl(normalizedUrl) || undefined;
+    }
+    setSaving(false);
+
+    onAddCustomAi(cleanName, normalizedUrl, resolvedIcon);
+    setNameInput('');
+    setUrlInput('');
+    setAddModalOpen(false);
+  };
 
   return (
-    <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-32 animate-page-enter">
-      <header className="flex items-start justify-between gap-4">
-        <div>
+    <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-36 animate-page-enter">
+      <header className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-2xl sm:text-[28px] font-extrabold tracking-tight">
             {strings.aiHubTitle}
           </h1>
@@ -69,23 +174,45 @@ export const AiHubScreen: React.FC<AiHubScreenProps> = ({
             {strings.aiHubSubtitle}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onOpenMenu}
-          aria-label={strings.menuTitle}
-          className="w-11 h-11 rounded-2xl app-card border flex items-center justify-center shrink-0 soft-3d-card cursor-pointer helper-press"
-        >
-          <Menu className="w-5 h-5" />
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setNameInput('');
+              setUrlInput('');
+              setFormError(null);
+              setAddModalOpen(true);
+            }}
+            className="min-h-[42px] px-3.5 rounded-2xl bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-lg cursor-pointer helper-press whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" strokeWidth={2.5} />
+            <span>{strings.aiAddBtn}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenMenu}
+            aria-label={strings.menuTitle}
+            className="w-11 h-11 rounded-2xl app-card border flex items-center justify-center shrink-0 soft-3d-card cursor-pointer helper-press"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+        </div>
       </header>
 
       <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {AI_HUB_SERVICES.map((service) => {
+        {services.map((service) => {
           const isSignedIn = Boolean(sessions[service.id]);
+          const stage = logoStage[service.id] ?? 0;
+          const primaryLogo = service.iconUrl || logoCache[service.id];
+          const faviconLogo = getFaviconUrl(service.url);
+          const resolvedSrc =
+            stage === 0 ? primaryLogo || faviconLogo || '' : stage === 1 ? faviconLogo || '' : '';
+          const showImg = Boolean(resolvedSrc) && stage < 2;
+
           return (
             <article
               key={service.id}
-              className="relative rounded-3xl app-card border p-5 soft-3d-card flex flex-col justify-between min-h-[172px] overflow-hidden"
+              className="relative rounded-3xl app-card border p-5 soft-3d-card flex flex-col justify-between min-h-[176px] overflow-hidden"
             >
               {pulseId === service.id && (
                 <span
@@ -97,30 +224,59 @@ export const AiHubScreen: React.FC<AiHubScreenProps> = ({
               <div>
                 <div className="flex items-center justify-between gap-3">
                   <div
-                    className="w-13 h-13 rounded-2xl flex items-center justify-center text-white shadow-lg"
+                    className="w-13 h-13 rounded-2xl flex items-center justify-center text-white shadow-lg overflow-hidden shrink-0 border border-black/5 dark:border-white/10"
                     style={{
-                      backgroundColor: service.accentHex,
-                      color: service.id === 'notebooklm' ? '#0C1230' : '#FFFFFF',
+                      backgroundColor: showImg ? '#FFFFFF' : service.accentHex,
                     }}
                   >
-                    <AiBrandMark id={service.id} />
+                    {showImg ? (
+                      <img
+                        src={resolvedSrc}
+                        alt={service.name}
+                        referrerPolicy="no-referrer"
+                        onError={() => {
+                          setLogoStage((prev) => ({
+                            ...prev,
+                            [service.id]:
+                              stage === 0 && primaryLogo && faviconLogo && primaryLogo !== faviconLogo
+                                ? 1
+                                : 2,
+                          }));
+                        }}
+                        className="w-full h-full object-contain p-1.5"
+                      />
+                    ) : (
+                      <AiBrandMark id={service.id} name={service.name} />
+                    )}
                   </div>
 
-                  <span className="text-[11px] font-semibold app-muted flex items-center gap-1">
-                    {isSignedIn ? (
-                      <>
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                        <span className="text-emerald-600 dark:text-emerald-400">
-                          {strings.aiStatusSignedIn}
-                        </span>
-                      </>
-                    ) : (
-                      <span>{strings.aiStatusReady}</span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-[11px] font-semibold app-muted flex items-center gap-1 whitespace-nowrap">
+                      {isSignedIn ? (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                          <span className="text-emerald-600 dark:text-emerald-400">
+                            {strings.aiStatusSignedIn}
+                          </span>
+                        </>
+                      ) : (
+                        <span>{strings.aiStatusReady}</span>
+                      )}
+                    </span>
+                    {service.isCustom && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(service)}
+                        aria-label={`${strings.deleteAction} ${service.name}`}
+                        className="w-8 h-8 rounded-xl flex items-center justify-center app-muted hover:bg-rose-500/12 hover:text-rose-500 cursor-pointer helper-press shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     )}
-                  </span>
+                  </div>
                 </div>
 
-                <h2 className="mt-4 text-lg font-extrabold tracking-tight">
+                <h2 className="mt-4 text-lg font-extrabold tracking-tight truncate">
                   {service.name}
                 </h2>
                 <p className="text-xs app-muted font-mono truncate">{service.domain}</p>
@@ -132,7 +288,7 @@ export const AiHubScreen: React.FC<AiHubScreenProps> = ({
                   onClick={() => {
                     setPulseId(service.id);
                     window.setTimeout(() => setPulseId((c) => (c === service.id ? null : c)), 420);
-                    onOpenService(service.id);
+                    onOpenService(service);
                   }}
                   className="flex-1 min-h-[42px] px-4 rounded-2xl bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer helper-press"
                 >
@@ -141,7 +297,7 @@ export const AiHubScreen: React.FC<AiHubScreenProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onLogoutService(service.id)}
+                  onClick={() => onLogoutService(service)}
                   title={strings.aiLogout}
                   aria-label={`${strings.aiLogout} ${service.name}`}
                   className="min-h-[42px] px-3.5 rounded-2xl border border-[var(--app-border)] hover:bg-rose-500/10 hover:text-rose-500 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer helper-press"
@@ -158,6 +314,100 @@ export const AiHubScreen: React.FC<AiHubScreenProps> = ({
       <p className="mt-6 text-xs app-muted leading-relaxed px-1">
         {strings.aiSessionNote}
       </p>
+
+      {addModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setAddModalOpen(false)}
+        >
+          <form
+            onSubmit={handleSaveCustomAi}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl app-card border p-6 soft-3d-card animate-page-enter"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold">{strings.aiAddModalTitle}</h2>
+              <button
+                type="button"
+                onClick={() => setAddModalOpen(false)}
+                aria-label={strings.close}
+                className="w-10 h-10 rounded-2xl flex items-center justify-center app-muted cursor-pointer helper-press"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="mt-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold app-muted mb-1.5">
+                  {strings.aiNameLabel}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={nameInput}
+                  onChange={(e) => setNameInput(e.target.value)}
+                  placeholder={strings.aiNamePlaceholder}
+                  className="w-full min-h-[46px] px-4 rounded-2xl app-surface-bg border border-[var(--app-border)] text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold app-muted mb-1.5">
+                  {strings.aiUrlLabel}
+                </label>
+                <input
+                  type="text"
+                  inputMode="url"
+                  required
+                  value={urlInput}
+                  onChange={(e) => {
+                    setUrlInput(e.target.value);
+                    setFormError(null);
+                  }}
+                  placeholder={strings.aiUrlPlaceholder}
+                  className="w-full min-h-[46px] px-4 rounded-2xl app-surface-bg border border-[var(--app-border)] text-sm"
+                />
+              </div>
+
+              {formError && <p className="text-xs font-medium text-rose-500">{formError}</p>}
+            </div>
+
+            <div className="mt-6 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setAddModalOpen(false)}
+                className="min-h-[44px] px-4 rounded-2xl text-sm font-semibold app-muted cursor-pointer helper-press"
+              >
+                {strings.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="min-h-[44px] px-6 rounded-2xl bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-sm font-bold cursor-pointer helper-press disabled:opacity-60"
+              >
+                {saving ? strings.fetchingLogo : strings.saveApp}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title={strings.aiRemoveTitle}
+        body={strings.aiRemoveBody}
+        confirmLabel={strings.confirmDelete}
+        cancelLabel={strings.cancel}
+        destructive
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (deleteTarget) onDeleteCustomAi(deleteTarget.id);
+          setDeleteTarget(null);
+        }}
+      />
     </div>
   );
 };

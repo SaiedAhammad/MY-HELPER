@@ -79,8 +79,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         : undefined;
 
   return (
-    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-5 pb-32 animate-page-enter">
-      {/* Clean Header: Robot + Name on left, Tools/Settings + Hamburger Menu on right */}
+    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-5 pb-36 animate-page-enter">
+      {/* Clean Header: Robot + Name on left, Settings + Hamburger Menu on right */}
       <header className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-11 h-11 rounded-2xl overflow-hidden shrink-0 ring-1 ring-[#16224A]/10 dark:ring-[#7FF0E8]/35 shadow-lg">
@@ -100,10 +100,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             type="button"
             onClick={onOpenSettings}
             aria-label={strings.menuTools}
-            className="min-h-[42px] px-3 rounded-2xl app-card border flex items-center gap-1.5 text-xs font-semibold soft-3d-card cursor-pointer helper-press"
+            className="min-h-[42px] px-3 rounded-2xl app-card border flex items-center gap-1.5 text-xs font-semibold soft-3d-card cursor-pointer helper-press whitespace-nowrap"
           >
-            <Settings className="w-4 h-4 app-accent-text" />
-            <span className="hidden sm:inline">{strings.menuTools}</span>
+            <Settings className="w-4 h-4 app-accent-text shrink-0" />
+            <span>{strings.menuTools}</span>
           </button>
           <button
             type="button"

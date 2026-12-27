@@ -35,12 +35,12 @@ export const CircularDownloadButton: React.FC<CircularDownloadButtonProps> = ({
 
   return (
     <div className="relative flex items-center justify-center w-[252px] h-[252px] select-none">
-      {/* Subtle ambient glow */}
+      {/* Subtle contained ambient glow — stays cleanly around orb without washing out bottom nav */}
       <div
-        className={`absolute inset-5 rounded-full transition-opacity duration-300 pointer-events-none ${
+        className={`absolute inset-10 rounded-full transition-opacity duration-300 pointer-events-none ${
           mode === 'downloading'
-            ? 'opacity-100 bg-[#147D83]/25 dark:bg-[#7FF0E8]/24 blur-2xl'
-            : 'opacity-40 bg-[#1B8A8F]/14 dark:bg-[#7FF0E8]/10 blur-2xl'
+            ? 'opacity-90 bg-[#147D83]/22 dark:bg-[#7FF0E8]/20 blur-xl'
+            : 'opacity-30 bg-[#1B8A8F]/14 dark:bg-[#7FF0E8]/10 blur-xl'
         }`}
         aria-hidden="true"
       />

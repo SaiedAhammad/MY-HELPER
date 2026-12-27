@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   AI_HUB_SERVICES,
+  AiServiceDefinition,
   AiServiceId,
   AppSettings,
   DEFAULT_SETTINGS,
@@ -23,9 +24,11 @@ import {
   clearAllFileBlobs,
   deleteFileBlob,
   getFileBlob,
+  loadCustomAis,
   loadDownloadMeta,
   loadSettings,
   loadWebApps,
+  saveCustomAis,
   saveDownloadMeta,
   saveFileBlob,
   saveSettings,
@@ -34,10 +37,12 @@ import {
 import { auth, googleProvider, testConnection } from './firebase/config';
 import {
   loadCloudBundle,
+  removeCustomAiRecord,
   removeDownloadRecord,
   removeWebAppRecord,
   saveSettingsToCloud,
   setAiHubSessionState,
+  upsertCustomAiRecord,
   upsertDownloadRecord,
   upsertWebAppRecord,
 } from './firebase/sync';
@@ -125,6 +130,7 @@ export default function App() {
   );
   const [downloads, setDownloads] = useState<DownloadItem[]>(() => loadDownloadMeta());
   const [webApps, setWebApps] = useState<WebAppItem[]>(() => loadWebApps());
+  const [customAis, setCustomAis] = useState<AiServiceDefinition[]>(() => loadCustomAis());
   const [aiSessions, setAiSessions] = useState<Record<AiServiceId, boolean>>({
     chatgpt: false,
     claude: false,
@@ -137,8 +143,10 @@ export default function App() {
   const [inputError, setInputError] = useState<string | null>(null);
   const [sharedNotice, setSharedNotice] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [openAddAppTrigger, setOpenAddAppTrigger] = useState(0);
+  const [openAddAppTrigger] = useState(0);
   const [launchedApp, setLaunchedApp] = useState<WebAppItem | null>(null);
+  const [launchedAi, setLaunchedAi] = useState<AiServiceDefinition | null>(null);
+  const pendingLaunchIdRef = useRef<string | null>(null);
   const [notificationPermission, setNotificationPermission] = useState<
     NotificationPermission | 'unsupported'
   >(() => {
@@ -177,6 +185,7 @@ export default function App() {
           setSettings(bundle.settings);
           setSelectedQuality(bundle.settings.defaultQuality);
           setWebApps(bundle.webApps);
+          setCustomAis(bundle.customAis);
           setAiSessions(bundle.aiSessions);
 
           // Merge cloud history with local IndexedDB blobs so nothing is lost across reinstalls
@@ -256,6 +265,10 @@ export default function App() {
   }, [webApps]);
 
   useEffect(() => {
+    saveCustomAis(customAis);
+  }, [customAis]);
+
+  useEffect(() => {
     saveDownloadMeta(downloads);
   }, [downloads]);
 
@@ -269,10 +282,46 @@ export default function App() {
         setSharedNotice(STRINGS[loadSettings().language].sharedLinkReceived);
         setActiveTab('home');
       }
+      const launchId = params.get('launch_app');
+      if (launchId) {
+        pendingLaunchIdRef.current = launchId;
+      }
     } catch {
       // Ignore malformed query
     }
   }, []);
+
+  const allAiServices = useMemo(
+    () => [...AI_HUB_SERVICES, ...customAis],
+    [customAis]
+  );
+
+  // Launch standalone pinned shortcut straight into full-screen view once apps are loaded
+  useEffect(() => {
+    const targetId = pendingLaunchIdRef.current;
+    if (!targetId) return;
+    const foundApp = webApps.find((a) => a.id === targetId);
+    if (foundApp) {
+      pendingLaunchIdRef.current = null;
+      setLaunchedAi(null);
+      setLaunchedApp(foundApp);
+      return;
+    }
+    const foundAi = allAiServices.find((a) => a.id === targetId);
+    if (foundAi) {
+      pendingLaunchIdRef.current = null;
+      setLaunchedAi(foundAi);
+      setLaunchedApp({
+        id: foundAi.id,
+        name: foundAi.name,
+        url: foundAi.url,
+        color: foundAi.accentHex,
+        iconUrl: foundAi.iconUrl,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+    }
+  }, [webApps, allAiServices]);
 
   const updateItem = useCallback((id: string, patch: Partial<DownloadItem>) => {
     setDownloads((prev) =>
@@ -653,6 +702,15 @@ export default function App() {
     }
   };
 
+  const handleSwitchAccount = async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+      showToast(strings.menuCloudSynced);
+    } catch {
+      // User closed account chooser or cancelled; keep current session intact
+    }
+  };
+
   const handleSignOut = async () => {
     abortControllersRef.current.forEach((ctrl) => ctrl.abort());
     abortControllersRef.current.clear();
@@ -673,29 +731,61 @@ export default function App() {
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
 
-  const handleOpenAiService = (serviceId: AiServiceId) => {
-    const svc = AI_HUB_SERVICES.find((s) => s.id === serviceId);
-    if (!svc) return;
-    setAiSessions((prev) => ({ ...prev, [serviceId]: true }));
-    if (user) {
-      setAiHubSessionState(user.uid, serviceId, true).catch(() => undefined);
+  const handleAddCustomAi = (name: string, url: string, iconUrl?: string) => {
+    let domain = url;
+    try {
+      domain = new URL(url).hostname.replace(/^www\./, '');
+    } catch {
+      // Fallback to raw url
     }
-    const link = document.createElement('a');
-    link.href = svc.url;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    const accents = ['#1B8A8F', '#4E8BFF', '#10A37F', '#D97757', '#7C3AED', '#20B8CD'];
+    const accentHex = accents[customAis.length % accents.length];
+    const item: AiServiceDefinition = {
+      id: makeId('ai'),
+      name,
+      url,
+      logoutUrl: url,
+      domain,
+      accentHex,
+      iconUrl,
+      isCustom: true,
+    };
+    setCustomAis((prev) => [...prev, item]);
+    if (user) {
+      upsertCustomAiRecord(user.uid, item).catch(() => undefined);
+    }
+  };
+
+  const handleDeleteCustomAi = (id: string) => {
+    setCustomAis((prev) => prev.filter((item) => item.id !== id));
+    if (user) {
+      removeCustomAiRecord(user.uid, id).catch(() => undefined);
+    }
+  };
+
+  const handleOpenAiService = (svc: AiServiceDefinition) => {
+    setAiSessions((prev) => ({ ...prev, [svc.id]: true }));
+    if (user) {
+      setAiHubSessionState(user.uid, svc.id, true).catch(() => undefined);
+    }
+    // Open strictly inside My Helper full-screen view instead of leaving the app
+    setLaunchedAi(svc);
+    setLaunchedApp({
+      id: svc.id,
+      name: svc.name,
+      url: svc.url,
+      color: svc.accentHex,
+      iconUrl: svc.iconUrl,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
     showToast(`${svc.name} ${strings.aiOpenedNotice}`);
   };
 
-  const handleLogoutAiService = (serviceId: AiServiceId) => {
-    const svc = AI_HUB_SERVICES.find((s) => s.id === serviceId);
-    if (!svc) return;
-    setAiSessions((prev) => ({ ...prev, [serviceId]: false }));
+  const handleLogoutAiService = (svc: AiServiceDefinition) => {
+    setAiSessions((prev) => ({ ...prev, [svc.id]: false }));
     if (user) {
-      setAiHubSessionState(user.uid, serviceId, false).catch(() => undefined);
+      setAiHubSessionState(user.uid, svc.id, false).catch(() => undefined);
     }
     const link = document.createElement('a');
     link.href = svc.logoutUrl;
@@ -843,9 +933,12 @@ export default function App() {
         {activeTab === 'aihub' && (
           <AiHubScreen
             strings={strings}
+            services={allAiServices}
             sessions={aiSessions}
             onOpenService={handleOpenAiService}
             onLogoutService={handleLogoutAiService}
+            onAddCustomAi={handleAddCustomAi}
+            onDeleteCustomAi={handleDeleteCustomAi}
             onOpenMenu={() => setMenuOpen(true)}
           />
         )}
@@ -903,6 +996,7 @@ export default function App() {
             onUpdateSettings={handleUpdateSettings}
             onRequestNotifications={handleRequestNotifications}
             onClearLocalCache={handleClearLocalCache}
+            onSwitchAccount={handleSwitchAccount}
             onSignOut={handleSignOut}
             onDownloadAndroidZip={handleDownloadAndroidZip}
             onOpenMenu={() => setMenuOpen(true)}
@@ -927,6 +1021,7 @@ export default function App() {
         user={user}
         activeTab={activeTab}
         onNavigate={setActiveTab}
+        onSwitchAccount={handleSwitchAccount}
         onSignOut={handleSignOut}
         onDownloadAndroidZip={() => {
           handleDownloadAndroidZip().catch(() => showToast(strings.androidZipError));
@@ -937,7 +1032,21 @@ export default function App() {
         <FullScreenWebAppView
           app={launchedApp}
           strings={strings}
-          onExit={() => setLaunchedApp(null)}
+          onExit={() => {
+            setLaunchedApp(null);
+            setLaunchedAi(null);
+          }}
+          onLogout={
+            launchedAi
+              ? () => {
+                  handleLogoutAiService(launchedAi);
+                  setLaunchedApp(null);
+                  setLaunchedAi(null);
+                }
+              : undefined
+          }
+          logoutLabel={strings.aiLogout}
+          noteText={launchedAi ? strings.aiInAppBlockedNote : strings.webViewBlockedNote}
         />
       )}
 

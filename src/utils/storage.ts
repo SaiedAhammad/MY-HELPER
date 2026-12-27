@@ -1,4 +1,4 @@
-import { AppSettings, DEFAULT_SETTINGS, DownloadItem, DownloadQuality, WebAppItem } from '../types/app';
+import { AiServiceDefinition, AppSettings, DEFAULT_SETTINGS, DownloadItem, DownloadQuality, WebAppItem } from '../types/app';
 
 const SETTINGS_KEY = 'myhelper_settings_v1';
 const WEBS_KEY = 'myhelper_webapps_v1';
@@ -150,6 +150,47 @@ export function saveWebApps(apps: WebAppItem[]): void {
   }
 }
 
+const CUSTOM_AIS_KEY = 'myhelper_custom_ais_v1';
+const AI_LOGOS_CACHE_KEY = 'myhelper_ai_logos_v1';
+
+export function loadCustomAis(): AiServiceDefinition[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_AIS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomAis(items: AiServiceDefinition[]): void {
+  try {
+    localStorage.setItem(CUSTOM_AIS_KEY, JSON.stringify(items));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadAiLogoCache(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(AI_LOGOS_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveAiLogoCache(cache: Record<string, string>): void {
+  try {
+    localStorage.setItem(AI_LOGOS_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function loadDownloadMeta(): DownloadItem[] {
   try {
     const raw = localStorage.getItem(DOWNLOADS_META_KEY);
@@ -178,11 +219,32 @@ export function saveDownloadMeta(items: DownloadItem[]): void {
   }
 }
 
+const GITHUB_REPO_KEY = 'myhelper_github_repo_v1';
+
+export function loadGithubRepo(): string {
+  try {
+    return localStorage.getItem(GITHUB_REPO_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveGithubRepo(repo: string): void {
+  try {
+    localStorage.setItem(GITHUB_REPO_KEY, repo.trim());
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export async function clearAllAppData(): Promise<void> {
   try {
     localStorage.removeItem(SETTINGS_KEY);
     localStorage.removeItem(WEBS_KEY);
     localStorage.removeItem(DOWNLOADS_META_KEY);
+    localStorage.removeItem(CUSTOM_AIS_KEY);
+    localStorage.removeItem(AI_LOGOS_CACHE_KEY);
+    localStorage.removeItem(GITHUB_REPO_KEY);
   } catch {
     // Ignore
   }
