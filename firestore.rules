@@ -1,0 +1,176 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net — default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'language', 'themeMode', 'downloadFolder',
+          'wifiOnly', 'maxSimultaneous', 'notificationsEnabled',
+          'defaultQuality', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'photoURL',
+          'language', 'themeMode', 'downloadFolder',
+          'wifiOnly', 'maxSimultaneous', 'notificationsEnabled',
+          'defaultQuality', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 200))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000))
+        && data.language in ['en', 'bn']
+        && data.themeMode in ['system', 'light', 'dark']
+        && data.downloadFolder is string && data.downloadFolder.size() >= 1 && data.downloadFolder.size() <= 120
+        && data.wifiOnly is bool
+        && data.maxSimultaneous is number && data.maxSimultaneous >= 1 && data.maxSimultaneous <= 3
+        && data.notificationsEnabled is bool
+        && data.defaultQuality in ['best', '8k', '4k', '1080p', '720p', '480p', 'audio']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDownloadRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'url', 'fileName', 'mimeType', 'fileType',
+          'quality', 'status', 'folder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'url', 'fileName', 'mimeType', 'fileType',
+          'quality', 'status', 'totalBytes', 'folder', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.url is string && data.url.size() >= 8 && data.url.size() <= 2048
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 255
+        && data.mimeType is string && data.mimeType.size() <= 128
+        && data.fileType in ['image', 'media', 'document', 'other']
+        && data.quality in ['best', '8k', '4k', '1080p', '720p', '480p', 'audio']
+        && data.status in ['queued', 'downloading', 'paused', 'completed', 'failed', 'cancelled']
+        && (!('totalBytes' in data) || (data.totalBytes is number && data.totalBytes >= 0))
+        && data.folder is string && data.folder.size() >= 1 && data.folder.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWebApp(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'url', 'color', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'url', 'color', 'iconUrl', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.url is string && data.url.size() >= 8 && data.url.size() <= 2048
+        && data.color is string && data.color.size() <= 16
+        && (!('iconUrl' in data) || (data.iconUrl is string && data.iconUrl.size() <= 2048))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAiHubSession(data, userId, serviceId) {
+      return data.keys().hasAll(['ownerId', 'serviceId', 'signedIn', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'serviceId', 'signedIn', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.serviceId is string && data.serviceId == serviceId
+        && data.serviceId in ['chatgpt', 'claude', 'perplexity', 'gemini', 'notebooklm']
+        && data.signedIn is bool
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'email', 'photoURL', 'language', 'themeMode',
+          'downloadFolder', 'wifiOnly', 'maxSimultaneous',
+          'notificationsEnabled', 'defaultQuality', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+
+      match /downloads/{downloadId} {
+        allow get: if isValidId(userId) && isValidId(downloadId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerified() && isValidId(userId) && isValidId(downloadId) && isOwner(userId)
+          && isValidDownloadRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(userId) && isValidId(downloadId) && isOwner(userId)
+          && isValidDownloadRecord(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fileName', 'mimeType', 'fileType', 'quality', 'status', 'totalBytes', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(userId) && isValidId(downloadId) && isOwner(userId);
+      }
+
+      match /webapps/{appId} {
+        allow get: if isValidId(userId) && isValidId(appId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerified() && isValidId(userId) && isValidId(appId) && isOwner(userId)
+          && isValidWebApp(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(userId) && isValidId(appId) && isOwner(userId)
+          && isValidWebApp(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'url', 'color', 'iconUrl', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(userId) && isValidId(appId) && isOwner(userId);
+      }
+
+      match /aihub/{serviceId} {
+        allow get: if isValidId(userId) && isValidId(serviceId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerified() && isValidId(userId) && isValidId(serviceId) && isOwner(userId)
+          && isValidAiHubSession(incoming(), userId, serviceId)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(userId) && isValidId(serviceId) && isOwner(userId)
+          && isValidAiHubSession(incoming(), userId, serviceId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().serviceId == existing().serviceId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['signedIn', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(userId) && isValidId(serviceId) && isOwner(userId);
+      }
+    }
+  }
+}

@@ -1,0 +1,232 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and synced My Helper preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "language": {
+          "type": "string",
+          "enum": ["en", "bn"]
+        },
+        "themeMode": {
+          "type": "string",
+          "enum": ["system", "light", "dark"]
+        },
+        "downloadFolder": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "wifiOnly": {
+          "type": "boolean"
+        },
+        "maxSimultaneous": {
+          "type": "number"
+        },
+        "notificationsEnabled": {
+          "type": "boolean"
+        },
+        "defaultQuality": {
+          "type": "string",
+          "enum": ["best", "8k", "4k", "1080p", "720p", "480p", "audio"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "language",
+        "themeMode",
+        "downloadFolder",
+        "wifiOnly",
+        "maxSimultaneous",
+        "notificationsEnabled",
+        "defaultQuality",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DownloadRecord": {
+      "title": "DownloadRecord",
+      "description": "Cloud-synced download metadata record preserved even after uninstalling the app.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "url": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 2048
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "fileType": {
+          "type": "string",
+          "enum": ["image", "media", "document", "other"]
+        },
+        "quality": {
+          "type": "string",
+          "enum": ["best", "8k", "4k", "1080p", "720p", "480p", "audio"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["queued", "downloading", "paused", "completed", "failed", "cancelled"]
+        },
+        "totalBytes": {
+          "type": "number"
+        },
+        "folder": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "url",
+        "fileName",
+        "mimeType",
+        "fileType",
+        "quality",
+        "status",
+        "folder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WebAppShortcut": {
+      "title": "WebAppShortcut",
+      "description": "User-saved full-screen website shortcut with fetched main logo URL.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "url": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 2048
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "iconUrl": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "url",
+        "color",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AiHubSession": {
+      "title": "AiHubSession",
+      "description": "Tracks one-click AI Hub service session hint for quick login/logout tracking.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "serviceId": {
+          "type": "string",
+          "enum": ["chatgpt", "claude", "perplexity", "gemini", "notebooklm"]
+        },
+        "signedIn": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "serviceId", "signedIn", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only profile and synced preferences document."
+    },
+    "/users/{userId}/downloads/{downloadId}": {
+      "schema": { "$ref": "#/entities/DownloadRecord" },
+      "description": "Cloud-synced download metadata records kept across reinstalls."
+    },
+    "/users/{userId}/webapps/{appId}": {
+      "schema": { "$ref": "#/entities/WebAppShortcut" },
+      "description": "Owner-only full-screen web app shortcuts."
+    },
+    "/users/{userId}/aihub/{serviceId}": {
+      "schema": { "$ref": "#/entities/AiHubSession" },
+      "description": "Owner-only AI Hub session status records."
+    }
+  }
+}

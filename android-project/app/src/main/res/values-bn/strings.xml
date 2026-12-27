@@ -1,0 +1,75 @@
+<resources>
+    <string name="app_name">মাই হেলপার</string>
+    <string name="nav_home">হোম</string>
+    <string name="nav_downloads">ডাউনলোড</string>
+    <string name="nav_my_apps">আমার অ্যাপ</string>
+    <string name="nav_settings">সেটিংস</string>
+
+    <string name="link_placeholder">সরাসরি ফাইল বা ছবির লিংক পেস্ট করুন…</string>
+    <string name="paste">পেস্ট</string>
+    <string name="download">ডাউনলোড</string>
+    <string name="pause">থামান</string>
+    <string name="resume">চালান</string>
+    <string name="retry">আবার চেষ্টা</string>
+    <string name="cancel">বাতিল</string>
+    <string name="open">খুলুন</string>
+    <string name="share">শেয়ার</string>
+    <string name="delete">মুছুন</string>
+    <string name="edit">সম্পাদনা</string>
+    <string name="save">সেভ</string>
+    <string name="close">বন্ধ</string>
+
+    <string name="live_speed">গতি</string>
+    <string name="ready_to_download">ডাউনলোডের জন্য প্রস্তুত</string>
+    <string name="tools_title">টুলস</string>
+    <string name="tool_downloads_sub">চলমান ও সংরক্ষিত ফাইল</string>
+    <string name="tool_my_apps_sub">ফুল স্ক্রিন ওয়েব শর্টকাট</string>
+    <string name="tool_add_app">অ্যাপ যোগ করুন</string>
+    <string name="tool_add_app_sub">ওয়েবসাইটকে আইকন বানান</string>
+    <string name="tool_settings_sub">ভাষা, থিম ও সীমা</string>
+    <string name="invalid_url">সঠিক http:// বা https:// লিংক দিন।</string>
+    <string name="wifi_only_blocked">শুধু ওয়াই-ফাই চালু আছে। আগে ওয়াই-ফাই সংযোগ দিন।</string>
+
+    <string name="search_hint">ফাইলের নাম বা লিংক খুঁজুন</string>
+    <string name="filter_all">সব</string>
+    <string name="filter_images">ছবি</string>
+    <string name="filter_media">মিডিয়া</string>
+    <string name="filter_docs">ডকুমেন্ট</string>
+    <string name="filter_other">অন্যান্য</string>
+    <string name="section_active">চলমান</string>
+    <string name="section_finished">সম্পন্ন</string>
+    <string name="empty_active">এখন কোনো ডাউনলোড চলছে না।</string>
+    <string name="empty_finished">সম্পন্ন ডাউনলোডগুলো এখানে দেখাবে।</string>
+
+    <string name="status_queued">অপেক্ষমাণ</string>
+    <string name="status_downloading">ডাউনলোড হচ্ছে</string>
+    <string name="status_paused">বিরতিতে</string>
+    <string name="status_completed">সম্পন্ন</string>
+    <string name="status_failed">ব্যর্থ</string>
+
+    <string name="empty_apps_title">এখনো কোনো অ্যাপ নেই</string>
+    <string name="empty_apps_body">ওয়েবসাইটের লিংক ও নাম দিলে সেটি ফুল স্ক্রিন আইকন হয়ে যাবে।</string>
+    <string name="app_name_label">অ্যাপের নাম</string>
+    <string name="app_url_label">ওয়েবসাইট লিংক</string>
+    <string name="add_to_home_screen">হোম স্ক্রিনে যোগ করুন</string>
+    <string name="save_image">ছবি সেভ করুন</string>
+
+    <string name="section_general">সাধারণ</string>
+    <string name="section_downloads">ডাউনলোড</string>
+    <string name="section_data">স্টোরেজ ও গোপনীয়তা</string>
+    <string name="section_about">সম্পর্কে</string>
+    <string name="language">ভাষা</string>
+    <string name="theme">থিম</string>
+    <string name="theme_system">সিস্টেম</string>
+    <string name="theme_light">লাইট</string>
+    <string name="theme_dark">ডার্ক</string>
+    <string name="download_folder">ডাউনলোড ফোল্ডার</string>
+    <string name="wifi_only">শুধু ওয়াই-ফাই</string>
+    <string name="simultaneous_downloads">একসাথে ডাউনলোড</string>
+    <string name="notifications">নোটিফিকেশন</string>
+    <string name="clear_web_data">ওয়েব ডেটা ও লগইন মুছুন</string>
+    <string name="clear_web_data_confirm">WebView-এর সব কুকি, লগইন ও ক্যাশ মুছবেন?</string>
+    <string name="version_label">সংস্করণ 1.0.0 · ফেজ ১</string>
+    <string name="local_only_note">ব্যক্তিগত সহায়ক অ্যাপ। কোনো বিজ্ঞাপন, ট্র্যাকিং বা অ্যাকাউন্ট নেই।</string>
+    <string name="notification_channel_downloads">ডাউনলোড</string>
+</resources>

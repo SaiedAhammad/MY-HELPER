@@ -1,0 +1,290 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Hind Siliguri", system-ui, -apple-system, sans-serif;
+  --font-bn: "Hind Siliguri", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-brand-teal: #1B8A8F;
+  --color-brand-navy: #16224A;
+  --color-brand-purple: #22103F;
+  --color-accent-cyan: #7FF0E8;
+  --color-accent-teal: #147D83;
+  --color-system-dark-bg: #0C1230;
+  --color-system-dark-card: #17204A;
+  --color-light-bg: #F2F8FA;
+}
+
+:root {
+  --app-bg: #F2F8FA;
+  --app-card: #FFFFFF;
+  --app-text: #16224A;
+  --app-muted: #516283;
+  --app-border: rgba(22, 34, 74, 0.10);
+  --app-accent: #147D83;
+  --app-accent-soft: #E8F4F5;
+  --ambient-opacity: 0.32;
+}
+
+/* System mode when OS prefers dark keeps the original deep navy-blue helper look */
+html.dark[data-theme-mode="system"] {
+  --app-bg: #0C1230;
+  --app-card: #17204A;
+  --app-text: #FFFFFF;
+  --app-muted: #9FB0D4;
+  --app-border: rgba(255, 255, 255, 0.10);
+  --app-accent: #7FF0E8;
+  --app-accent-soft: #223069;
+  --ambient-opacity: 0.50;
+}
+
+/* Explicit Dark mode is TRUE OLED BLACK with crisp white text */
+html.dark[data-theme-mode="dark"] {
+  --app-bg: #000000;
+  --app-card: #0E0E0E;
+  --app-text: #FFFFFF;
+  --app-muted: #A3A3A3;
+  --app-border: rgba(255, 255, 255, 0.14);
+  --app-accent: #7FF0E8;
+  --app-accent-soft: #171717;
+  --ambient-opacity: 0;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--app-bg);
+    color: var(--app-text);
+    min-height: 100%;
+    overflow-x: hidden;
+  }
+
+  html[lang="bn"] body {
+    font-family: var(--font-bn);
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 2px;
+  }
+}
+
+.app-surface-bg {
+  background-color: var(--app-bg);
+  color: var(--app-text);
+}
+
+.app-card {
+  background-color: var(--app-card);
+  border-color: var(--app-border);
+  color: var(--app-text);
+}
+
+.app-muted {
+  color: var(--app-muted);
+}
+
+.app-accent-text {
+  color: var(--app-accent);
+}
+
+.app-accent-soft {
+  background-color: var(--app-accent-soft);
+  color: var(--app-accent);
+}
+
+.app-ambient-layer {
+  opacity: var(--ambient-opacity);
+}
+
+.helper-gradient-surface {
+  background: linear-gradient(135deg, #1B8A8F 0%, #16224A 52%, #22103F 100%);
+}
+
+.soft-3d-card {
+  box-shadow:
+    0 12px 32px -12px rgba(22, 34, 74, 0.12),
+    0 2px 6px -1px rgba(22, 34, 74, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+html.dark[data-theme-mode="system"] .soft-3d-card {
+  box-shadow:
+    0 16px 36px -14px rgba(4, 7, 22, 0.65),
+    0 2px 8px -2px rgba(4, 7, 22, 0.45),
+    inset 0 1px 0 rgba(127, 240, 232, 0.09);
+}
+
+html.dark[data-theme-mode="dark"] .soft-3d-card {
+  box-shadow:
+    0 10px 28px -12px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Truly transparent glass pill dock — no solid color wash behind icons */
+.transparent-pill-dock {
+  background-color: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(22, 34, 74, 0.14);
+  box-shadow:
+    0 14px 36px -12px rgba(22, 34, 74, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+html.dark .transparent-pill-dock {
+  background-color: rgba(0, 0, 0, 0.14);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    0 16px 40px -12px rgba(0, 0, 0, 0.68),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.download-orb-light {
+  background: radial-gradient(circle at 32% 26%, #FFFFFF 0%, #E7F3F5 55%, #D3E6EB 100%);
+  box-shadow:
+    0 24px 48px -16px rgba(20, 125, 131, 0.28),
+    0 8px 20px -8px rgba(22, 34, 74, 0.18),
+    inset 0 2px 3px rgba(255, 255, 255, 0.95),
+    inset 0 -8px 18px rgba(20, 125, 131, 0.12);
+}
+
+html.dark[data-theme-mode="system"] .download-orb-dark {
+  background: radial-gradient(circle at 32% 24%, #26346E 0%, #17204A 54%, #0E1535 100%);
+  box-shadow:
+    0 26px 54px -16px rgba(2, 4, 18, 0.85),
+    0 0 42px -12px rgba(127, 240, 232, 0.24),
+    inset 0 2px 3px rgba(127, 240, 232, 0.18),
+    inset 0 -10px 22px rgba(6, 10, 28, 0.65);
+}
+
+html.dark[data-theme-mode="dark"] .download-orb-dark {
+  background: radial-gradient(circle at 32% 24%, #222222 0%, #0E0E0E 58%, #040404 100%);
+  box-shadow:
+    0 24px 52px -14px rgba(0, 0, 0, 0.95),
+    0 0 36px -12px rgba(127, 240, 232, 0.22),
+    inset 0 2px 3px rgba(255, 255, 255, 0.14),
+    inset 0 -10px 22px rgba(0, 0, 0, 0.75);
+}
+
+.download-orb-active-glow {
+  box-shadow:
+    0 0 48px -6px rgba(127, 240, 232, 0.42),
+    0 22px 48px -14px rgba(0, 0, 0, 0.9),
+    inset 0 2px 4px rgba(127, 240, 232, 0.28),
+    inset 0 -10px 22px rgba(0, 0, 0, 0.7);
+}
+
+/* Smooth tactile click + pop animation across cards, icons, and buttons */
+.helper-press {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+}
+
+.helper-press:active {
+  transform: scale(0.94);
+}
+
+@keyframes tap-ring-burst {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+.tap-ring-burst {
+  animation: tap-ring-burst 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-page-enter {
+  animation: page-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes drawer-slide {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-drawer-slide {
+  animation: drawer-slide 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.pb-safe-nav {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+@keyframes gentle-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-gentle-float {
+  animation: gentle-float 4.2s ease-in-out infinite;
+}
+
+@keyframes splash-fade-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+}
+
+.splash-exit {
+  animation: splash-fade-out 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-gentle-float,
+  .animate-page-enter,
+  .animate-drawer-slide,
+  .tap-ring-burst {
+    animation: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

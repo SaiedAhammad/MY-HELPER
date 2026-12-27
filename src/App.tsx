@@ -1,0 +1,955 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import {
+  AI_HUB_SERVICES,
+  AiServiceId,
+  AppSettings,
+  DEFAULT_SETTINGS,
+  DownloadItem,
+  DownloadQuality,
+  QUALITY_OPTIONS,
+  ROBOT_ICON_PATH,
+  TabId,
+  WebAppItem,
+} from './types/app';
+import { STRINGS } from './i18n/strings';
+import {
+  classifyFileType,
+  extractUrlFromSharedText,
+  isOnCellularNetwork,
+  isValidHttpUrl,
+} from './utils/format';
+import {
+  clearAllFileBlobs,
+  deleteFileBlob,
+  getFileBlob,
+  loadDownloadMeta,
+  loadSettings,
+  loadWebApps,
+  saveDownloadMeta,
+  saveFileBlob,
+  saveSettings,
+  saveWebApps,
+} from './utils/storage';
+import { auth, googleProvider, testConnection } from './firebase/config';
+import {
+  loadCloudBundle,
+  removeDownloadRecord,
+  removeWebAppRecord,
+  saveSettingsToCloud,
+  setAiHubSessionState,
+  upsertDownloadRecord,
+  upsertWebAppRecord,
+} from './firebase/sync';
+import { SplashScreen } from './components/SplashScreen';
+import { AuthGateScreen } from './components/AuthGateScreen';
+import { TopMenuDrawer } from './components/TopMenuDrawer';
+import { FloatingPillBottomBar } from './components/FloatingPillBottomBar';
+import { HomeScreen } from './features/home/HomeScreen';
+import { DownloadsScreen } from './features/downloads/DownloadsScreen';
+import { AiHubScreen } from './features/aihub/AiHubScreen';
+import { MyAppsScreen } from './features/myapps/MyAppsScreen';
+import { FullScreenWebAppView } from './features/myapps/FullScreenWebAppView';
+import { SettingsScreen } from './features/settings/SettingsScreen';
+
+function makeId(prefix: string): string {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function guessNameFromUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const base = decodeURIComponent(parsed.pathname.split('/').filter(Boolean).pop() || '');
+    return base || parsed.hostname;
+  } catch {
+    return 'download';
+  }
+}
+
+async function resizeImageBlobIfNeeded(
+  blob: Blob,
+  mimeType: string,
+  quality: DownloadQuality
+): Promise<Blob> {
+  const option = QUALITY_OPTIONS.find((o) => o.id === quality);
+  if (!option?.maxWidth) return blob;
+  if (!mimeType.startsWith('image/') || mimeType === 'image/svg+xml' || mimeType === 'image/gif') {
+    return blob;
+  }
+
+  return new Promise((resolve) => {
+    const imgUrl = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(imgUrl);
+      if (img.naturalWidth <= option.maxWidth!) {
+        resolve(blob);
+        return;
+      }
+      const scale = option.maxWidth! / img.naturalWidth;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.naturalWidth * scale);
+      canvas.height = Math.round(img.naturalHeight * scale);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(blob);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(
+        (resized) => resolve(resized || blob),
+        mimeType === 'image/png' ? 'image/png' : 'image/jpeg',
+        0.92
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(imgUrl);
+      resolve(blob);
+    };
+    img.src = imgUrl;
+  });
+}
+
+export default function App() {
+  const [showSplash, setShowSplash] = useState(true);
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = useState<TabId>('home');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+  const [selectedQuality, setSelectedQuality] = useState<DownloadQuality>(
+    () => loadSettings().defaultQuality
+  );
+  const [downloads, setDownloads] = useState<DownloadItem[]>(() => loadDownloadMeta());
+  const [webApps, setWebApps] = useState<WebAppItem[]>(() => loadWebApps());
+  const [aiSessions, setAiSessions] = useState<Record<AiServiceId, boolean>>({
+    chatgpt: false,
+    claude: false,
+    perplexity: false,
+    gemini: false,
+    notebooklm: false,
+  });
+
+  const [urlInput, setUrlInput] = useState('');
+  const [inputError, setInputError] = useState<string | null>(null);
+  const [sharedNotice, setSharedNotice] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [openAddAppTrigger, setOpenAddAppTrigger] = useState(0);
+  const [launchedApp, setLaunchedApp] = useState<WebAppItem | null>(null);
+  const [notificationPermission, setNotificationPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    return Notification.permission;
+  });
+
+  const strings = STRINGS[settings.language];
+  const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const partialChunksRef = useRef<Map<string, Uint8Array[]>>(new Map());
+  const partialBytesRef = useRef<Map<string, number>>(new Map());
+  const downloadsRef = useRef<DownloadItem[]>(downloads);
+  const settingsRef = useRef<AppSettings>(settings);
+  const toastTimerRef = useRef<number | null>(null);
+
+  downloadsRef.current = downloads;
+  settingsRef.current = settings;
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  // Boot Firestore connection check & Google Auth subscription
+  useEffect(() => {
+    testConnection().catch(() => undefined);
+
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+
+      if (nextUser) {
+        try {
+          const bundle = await loadCloudBundle(nextUser.uid);
+          setSettings(bundle.settings);
+          setSelectedQuality(bundle.settings.defaultQuality);
+          setWebApps(bundle.webApps);
+          setAiSessions(bundle.aiSessions);
+
+          // Merge cloud history with local IndexedDB blobs so nothing is lost across reinstalls
+          const localDownloads = loadDownloadMeta();
+          const localMap = new Map(localDownloads.map((item) => [item.id, item]));
+          const merged: DownloadItem[] = [];
+
+          for (const cloudItem of bundle.downloads) {
+            const local = localMap.get(cloudItem.id);
+            let hasLocalBlob = false;
+            if (local?.hasBlob) {
+              const blob = await getFileBlob(cloudItem.id).catch(() => null);
+              hasLocalBlob = Boolean(blob);
+            }
+            merged.push({
+              ...cloudItem,
+              hasBlob: hasLocalBlob,
+              receivedBytes: hasLocalBlob && local ? local.receivedBytes : cloudItem.receivedBytes,
+              status:
+                cloudItem.status === 'downloading' || cloudItem.status === 'queued'
+                  ? 'paused'
+                  : cloudItem.status,
+            });
+            localMap.delete(cloudItem.id);
+          }
+
+          // Keep any local-only items and push them up to cloud
+          for (const leftover of localMap.values()) {
+            merged.push(leftover);
+            upsertDownloadRecord(nextUser.uid, leftover).catch(() => undefined);
+          }
+
+          merged.sort((a, b) => b.createdAt - a.createdAt);
+          setDownloads(merged);
+        } catch (err) {
+          console.error('Cloud load error:', err);
+        }
+      }
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  // Apply dual-theme class, explicit data-theme-mode (true black vs system navy vs light), and lang
+  useEffect(() => {
+    const root = document.documentElement;
+    root.lang = settings.language;
+    root.setAttribute('data-theme-mode', settings.themeMode);
+
+    const applyTheme = (isDark: boolean) => {
+      root.classList.toggle('dark', isDark);
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) {
+        if (!isDark) metaTheme.setAttribute('content', '#F2F8FA');
+        else if (settings.themeMode === 'dark') metaTheme.setAttribute('content', '#000000');
+        else metaTheme.setAttribute('content', '#0C1230');
+      }
+    };
+
+    if (settings.themeMode === 'system') {
+      const mql = window.matchMedia('(prefers-color-scheme: dark)');
+      applyTheme(mql.matches);
+      const listener = (e: MediaQueryListEvent) => applyTheme(e.matches);
+      mql.addEventListener('change', listener);
+      return () => mql.removeEventListener('change', listener);
+    }
+
+    applyTheme(settings.themeMode === 'dark');
+  }, [settings.themeMode, settings.language]);
+
+  useEffect(() => {
+    saveSettings(settings);
+  }, [settings]);
+
+  useEffect(() => {
+    saveWebApps(webApps);
+  }, [webApps]);
+
+  useEffect(() => {
+    saveDownloadMeta(downloads);
+  }, [downloads]);
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const shared = params.get('url') || params.get('text') || '';
+      const extracted = extractUrlFromSharedText(shared);
+      if (extracted) {
+        setUrlInput(extracted);
+        setSharedNotice(STRINGS[loadSettings().language].sharedLinkReceived);
+        setActiveTab('home');
+      }
+    } catch {
+      // Ignore malformed query
+    }
+  }, []);
+
+  const updateItem = useCallback((id: string, patch: Partial<DownloadItem>) => {
+    setDownloads((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
+    );
+  }, []);
+
+  const handleUpdateSettings = useCallback(
+    (patch: Partial<AppSettings>) => {
+      setSettings((prev) => {
+        const next = { ...prev, ...patch };
+        if (patch.defaultQuality) setSelectedQuality(patch.defaultQuality);
+        if (user) {
+          saveSettingsToCloud(user.uid, next).catch(() => undefined);
+        }
+        return next;
+      });
+    },
+    [user]
+  );
+
+  const notifyCompletion = useCallback((itemName: string) => {
+    const s = settingsRef.current;
+    const str = STRINGS[s.language];
+    if (!s.notificationsEnabled) return;
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+    try {
+      new Notification(str.downloadCompleteTitle, {
+        body: `${itemName} · ${str.downloadCompleteBody} ${s.downloadFolder}`,
+        icon: ROBOT_ICON_PATH,
+      });
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  const startDownloadWorker = useCallback(
+    async (id: string) => {
+      const item = downloadsRef.current.find((d) => d.id === id);
+      if (!item || abortControllersRef.current.has(id)) return;
+
+      const controller = new AbortController();
+      abortControllersRef.current.set(id, controller);
+
+      const resumeOffset = partialBytesRef.current.get(id) || 0;
+      const existingChunks = partialChunksRef.current.get(id) || [];
+
+      updateItem(id, { status: 'downloading', errorMessage: undefined, speedBps: 0 });
+
+      try {
+        const headers: Record<string, string> = {};
+        if (resumeOffset > 0) headers.Range = `bytes=${resumeOffset}-`;
+
+        const proxyUrl = `/api/download-proxy?url=${encodeURIComponent(item.url)}`;
+        const response = await fetch(proxyUrl, { headers, signal: controller.signal });
+
+        if (!response.ok && response.status !== 206) {
+          let errMsg = `Server error (${response.status})`;
+          try {
+            const payload = await response.json();
+            if (payload?.error) errMsg = payload.error;
+          } catch {
+            // Keep default
+          }
+          throw new Error(errMsg);
+        }
+
+        const resolvedNameRaw = response.headers.get('X-Resolved-Filename');
+        const resolvedName = resolvedNameRaw ? decodeURIComponent(resolvedNameRaw) : item.fileName;
+        const mimeType = (
+          response.headers.get('Content-Type') || item.mimeType || 'application/octet-stream'
+        )
+          .split(';')[0]
+          .trim();
+        const acceptsRanges =
+          response.headers.get('X-Accept-Ranges') === 'bytes' || response.status === 206;
+
+        let chunks = existingChunks;
+        let received = resumeOffset;
+
+        if (resumeOffset > 0 && response.status === 200) {
+          chunks = [];
+          received = 0;
+          partialChunksRef.current.set(id, chunks);
+          partialBytesRef.current.set(id, 0);
+          showToast(STRINGS[settingsRef.current.language].rangeNotSupportedNote);
+        }
+
+        let totalBytes: number | null = item.totalBytes;
+        const contentRange = response.headers.get('Content-Range');
+        const contentLength = response.headers.get('Content-Length');
+        if (contentRange) {
+          const m = contentRange.match(/\/(\d+)$/);
+          if (m?.[1]) totalBytes = Number(m[1]);
+        } else if (contentLength && /^\d+$/.test(contentLength)) {
+          totalBytes = response.status === 206 ? received + Number(contentLength) : Number(contentLength);
+        }
+
+        const fileType = classifyFileType(mimeType, resolvedName);
+        updateItem(id, {
+          fileName: resolvedName,
+          mimeType,
+          fileType,
+          totalBytes,
+          acceptsRanges,
+          receivedBytes: received,
+        });
+
+        if (!response.body) throw new Error('Empty response body from server.');
+
+        const reader = response.body.getReader();
+        let lastTickTime = performance.now();
+        let bytesSinceTick = 0;
+        let currentSpeed = 0;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength > 0) {
+            chunks.push(value);
+            received += value.byteLength;
+            bytesSinceTick += value.byteLength;
+            partialChunksRef.current.set(id, chunks);
+            partialBytesRef.current.set(id, received);
+
+            const now = performance.now();
+            const elapsed = now - lastTickTime;
+            if (elapsed >= 220) {
+              const sampleSpeed = (bytesSinceTick / elapsed) * 1000;
+              currentSpeed = currentSpeed === 0 ? sampleSpeed : currentSpeed * 0.55 + sampleSpeed * 0.45;
+              lastTickTime = now;
+              bytesSinceTick = 0;
+              updateItem(id, { receivedBytes: received, speedBps: currentSpeed, totalBytes });
+            }
+          }
+        }
+
+        const blobParts: BlobPart[] = chunks.map((chunk) => chunk.slice().buffer as ArrayBuffer);
+        const rawBlob = new Blob(blobParts, { type: mimeType });
+        const finalBlob = await resizeImageBlobIfNeeded(rawBlob, mimeType, item.quality);
+        await saveFileBlob(id, finalBlob);
+
+        partialChunksRef.current.delete(id);
+        partialBytesRef.current.delete(id);
+        abortControllersRef.current.delete(id);
+
+        const completedItem: DownloadItem = {
+          ...item,
+          fileName: resolvedName,
+          mimeType,
+          fileType,
+          status: 'completed',
+          receivedBytes: finalBlob.size,
+          totalBytes: finalBlob.size,
+          speedBps: 0,
+          completedAt: Date.now(),
+          hasBlob: true,
+        };
+
+        updateItem(id, completedItem);
+        if (user) {
+          upsertDownloadRecord(user.uid, completedItem).catch(() => undefined);
+        }
+
+        notifyCompletion(resolvedName);
+      } catch (err) {
+        abortControllersRef.current.delete(id);
+        if (controller.signal.aborted) {
+          updateItem(id, { speedBps: 0 });
+          return;
+        }
+        const message = err instanceof Error ? err.message : 'Download failed.';
+        const failedItem: DownloadItem = {
+          ...item,
+          status: 'failed',
+          speedBps: 0,
+          errorMessage: message,
+        };
+        updateItem(id, failedItem);
+        if (user) {
+          upsertDownloadRecord(user.uid, failedItem).catch(() => undefined);
+        }
+      }
+    },
+    [notifyCompletion, showToast, updateItem, user]
+  );
+
+  useEffect(() => {
+    const activeRunning = downloads.filter((d) => d.status === 'downloading').length;
+    const capacity = Math.max(0, settings.maxSimultaneous - activeRunning);
+    if (capacity <= 0) return;
+
+    const queued = downloads.filter((d) => d.status === 'queued').slice(0, capacity);
+    for (const qItem of queued) {
+      if (!abortControllersRef.current.has(qItem.id)) {
+        startDownloadWorker(qItem.id);
+      }
+    }
+  }, [downloads, settings.maxSimultaneous, startDownloadWorker]);
+
+  const enqueueDownload = useCallback(
+    (rawUrl: string) => {
+      const cleaned = rawUrl.trim();
+      if (!isValidHttpUrl(cleaned)) {
+        setInputError(strings.invalidUrlError);
+        return;
+      }
+
+      if (settings.wifiOnly && isOnCellularNetwork().blocked) {
+        setInputError(strings.wifiOnlyBlocked);
+        return;
+      }
+
+      setInputError(null);
+      setSharedNotice(null);
+
+      const guessedName = guessNameFromUrl(cleaned);
+      const newItem: DownloadItem = {
+        id: makeId('dl'),
+        url: cleaned,
+        fileName: guessedName,
+        mimeType: 'application/octet-stream',
+        fileType: classifyFileType('', guessedName),
+        quality: selectedQuality,
+        totalBytes: null,
+        receivedBytes: 0,
+        speedBps: 0,
+        acceptsRanges: false,
+        status: 'queued',
+        folder: settings.downloadFolder,
+        createdAt: Date.now(),
+        hasBlob: false,
+      };
+
+      setDownloads((prev) => [newItem, ...prev]);
+      if (user) {
+        upsertDownloadRecord(user.uid, newItem).catch(() => undefined);
+      }
+      setUrlInput('');
+    },
+    [selectedQuality, settings.downloadFolder, settings.wifiOnly, strings.invalidUrlError, strings.wifiOnlyBlocked, user]
+  );
+
+  const handlePause = useCallback(
+    (id: string) => {
+      const controller = abortControllersRef.current.get(id);
+      if (controller) {
+        controller.abort();
+        abortControllersRef.current.delete(id);
+      }
+      updateItem(id, { status: 'paused', speedBps: 0 });
+    },
+    [updateItem]
+  );
+
+  const handleResume = useCallback(
+    (id: string) => {
+      if (settingsRef.current.wifiOnly && isOnCellularNetwork().blocked) {
+        showToast(STRINGS[settingsRef.current.language].wifiOnlyBlocked);
+        return;
+      }
+      updateItem(id, { status: 'queued', errorMessage: undefined });
+    },
+    [showToast, updateItem]
+  );
+
+  const handleRetry = useCallback(
+    (id: string) => {
+      partialChunksRef.current.delete(id);
+      partialBytesRef.current.delete(id);
+      updateItem(id, {
+        status: 'queued',
+        receivedBytes: 0,
+        speedBps: 0,
+        errorMessage: undefined,
+      });
+    },
+    [updateItem]
+  );
+
+  const handleCancel = useCallback(
+    (id: string) => {
+      const controller = abortControllersRef.current.get(id);
+      if (controller) {
+        controller.abort();
+        abortControllersRef.current.delete(id);
+      }
+      partialChunksRef.current.delete(id);
+      partialBytesRef.current.delete(id);
+      updateItem(id, { status: 'cancelled', speedBps: 0 });
+    },
+    [updateItem]
+  );
+
+  const handleDeleteDownload = useCallback(
+    async (id: string) => {
+      const controller = abortControllersRef.current.get(id);
+      if (controller) {
+        controller.abort();
+        abortControllersRef.current.delete(id);
+      }
+      partialChunksRef.current.delete(id);
+      partialBytesRef.current.delete(id);
+      setDownloads((prev) => prev.filter((item) => item.id !== id));
+      await deleteFileBlob(id).catch(() => undefined);
+      if (user) {
+        removeDownloadRecord(user.uid, id).catch(() => undefined);
+      }
+    },
+    [user]
+  );
+
+  const handleSaveToDevice = useCallback(async (item: DownloadItem) => {
+    const blob = await getFileBlob(item.id);
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = item.fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }, []);
+
+  const handleShareDownload = useCallback(
+    async (item: DownloadItem) => {
+      try {
+        const blob = await getFileBlob(item.id);
+        if (blob && navigator.canShare) {
+          const file = new File([blob], item.fileName, { type: item.mimeType });
+          if (navigator.canShare({ files: [file] })) {
+            await navigator.share({ title: item.fileName, files: [file] });
+            showToast(strings.shareSuccess);
+            return;
+          }
+        }
+        if (navigator.share) {
+          await navigator.share({ title: item.fileName, url: item.url });
+          showToast(strings.shareSuccess);
+          return;
+        }
+      } catch {
+        // Fallback below
+      }
+      try {
+        await navigator.clipboard.writeText(item.url);
+        showToast(strings.shareLinkCopied);
+      } catch {
+        showToast(item.url);
+      }
+    },
+    [showToast, strings.shareLinkCopied, strings.shareSuccess]
+  );
+
+  const handlePaste = useCallback(async () => {
+    setInputError(null);
+    setSharedNotice(null);
+    try {
+      const text = await navigator.clipboard.readText();
+      const extracted = extractUrlFromSharedText(text) || text.trim();
+      setUrlInput(extracted);
+    } catch {
+      setInputError(strings.clipboardError);
+    }
+  }, [strings.clipboardError]);
+
+  const handleGoogleSignIn = async () => {
+    setSigningIn(true);
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch {
+      setAuthError(strings.authError);
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    abortControllersRef.current.forEach((ctrl) => ctrl.abort());
+    abortControllersRef.current.clear();
+    await signOut(auth);
+  };
+
+  const handleDownloadAndroidZip = async () => {
+    const res = await fetch('/api/android-project.zip');
+    if (!res.ok) throw new Error('Failed');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'MyHelper-Phase1-Android.zip';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+
+  const handleOpenAiService = (serviceId: AiServiceId) => {
+    const svc = AI_HUB_SERVICES.find((s) => s.id === serviceId);
+    if (!svc) return;
+    setAiSessions((prev) => ({ ...prev, [serviceId]: true }));
+    if (user) {
+      setAiHubSessionState(user.uid, serviceId, true).catch(() => undefined);
+    }
+    const link = document.createElement('a');
+    link.href = svc.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    showToast(`${svc.name} ${strings.aiOpenedNotice}`);
+  };
+
+  const handleLogoutAiService = (serviceId: AiServiceId) => {
+    const svc = AI_HUB_SERVICES.find((s) => s.id === serviceId);
+    if (!svc) return;
+    setAiSessions((prev) => ({ ...prev, [serviceId]: false }));
+    if (user) {
+      setAiHubSessionState(user.uid, serviceId, false).catch(() => undefined);
+    }
+    const link = document.createElement('a');
+    link.href = svc.logoutUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    showToast(`${strings.aiLogoutNotice} ${svc.name}`);
+  };
+
+  const featuredDownload = useMemo(() => {
+    return (
+      downloads.find((d) => d.status === 'downloading') ||
+      downloads.find((d) => d.status === 'paused') ||
+      null
+    );
+  }, [downloads]);
+
+  const activeCount = downloads.filter((d) => d.status === 'downloading').length;
+  const queuedCount = downloads.filter((d) => d.status === 'queued').length;
+  const totalActiveSpeed = downloads
+    .filter((d) => d.status === 'downloading')
+    .reduce((sum, item) => sum + item.speedBps, 0);
+
+  const handleHomePrimaryAction = () => {
+    if (urlInput.trim()) {
+      enqueueDownload(urlInput);
+      return;
+    }
+    if (featuredDownload) {
+      if (featuredDownload.status === 'downloading') {
+        handlePause(featuredDownload.id);
+      } else if (featuredDownload.status === 'paused') {
+        handleResume(featuredDownload.id);
+      }
+      return;
+    }
+    setInputError(strings.invalidUrlError);
+  };
+
+  const handleRequestNotifications = async (enabled: boolean) => {
+    if (!enabled) {
+      handleUpdateSettings({ notificationsEnabled: false });
+      return;
+    }
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotificationPermission('unsupported');
+      return;
+    }
+    if (Notification.permission === 'granted') {
+      setNotificationPermission('granted');
+      handleUpdateSettings({ notificationsEnabled: true });
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    setNotificationPermission(perm);
+    handleUpdateSettings({ notificationsEnabled: perm === 'granted' });
+  };
+
+  const handleClearLocalCache = async () => {
+    abortControllersRef.current.forEach((ctrl) => ctrl.abort());
+    abortControllersRef.current.clear();
+    partialChunksRef.current.clear();
+    partialBytesRef.current.clear();
+    await clearAllFileBlobs().catch(() => undefined);
+    setDownloads((prev) => prev.map((d) => ({ ...d, hasBlob: false })));
+    showToast(strings.dataClearedNotice);
+  };
+
+  if (showSplash || !authReady) {
+    return (
+      <SplashScreen
+        appName={strings.appName}
+        subtitle={strings.splashSubtitle}
+        onFinish={() => setShowSplash(false)}
+      />
+    );
+  }
+
+  if (!user) {
+    return (
+      <AuthGateScreen
+        strings={strings}
+        language={settings.language}
+        onChangeLanguage={(lang) => setSettings((prev) => ({ ...prev, language: lang }))}
+        signingIn={signingIn}
+        error={authError}
+        onGoogleSignIn={handleGoogleSignIn}
+      />
+    );
+  }
+
+  return (
+    <div className="min-h-screen w-full app-surface-bg transition-colors duration-200">
+      {/* Subtle brand top ambient glow — visible in System & Light, hidden (0) in true black Dark mode */}
+      <div
+        className="pointer-events-none fixed inset-x-0 top-0 h-[360px] app-ambient-layer transition-opacity duration-200"
+        style={{
+          background:
+            'radial-gradient(65% 80% at 15% 0%, rgba(27, 138, 143, 0.28) 0%, rgba(22, 34, 74, 0.14) 52%, transparent 100%)',
+        }}
+        aria-hidden="true"
+      />
+
+      <main className="relative z-10 min-h-screen">
+        {activeTab === 'home' && (
+          <HomeScreen
+            strings={strings}
+            urlInput={urlInput}
+            onUrlChange={(val) => {
+              setUrlInput(val);
+              if (inputError) setInputError(null);
+            }}
+            selectedQuality={selectedQuality}
+            onQualityChange={setSelectedQuality}
+            inputError={inputError}
+            sharedNotice={sharedNotice}
+            onPaste={handlePaste}
+            onPrimaryAction={handleHomePrimaryAction}
+            featuredDownload={featuredDownload}
+            totalActiveSpeed={totalActiveSpeed}
+            activeCount={activeCount}
+            queuedCount={queuedCount}
+            onOpenMenu={() => setMenuOpen(true)}
+            onOpenSettings={() => setActiveTab('settings')}
+          />
+        )}
+
+        {activeTab === 'downloads' && (
+          <DownloadsScreen
+            strings={strings}
+            items={downloads}
+            onPause={handlePause}
+            onResume={handleResume}
+            onRetry={handleRetry}
+            onCancel={handleCancel}
+            onDelete={handleDeleteDownload}
+            onSaveToDevice={handleSaveToDevice}
+            onShare={handleShareDownload}
+            onOpenMenu={() => setMenuOpen(true)}
+          />
+        )}
+
+        {activeTab === 'aihub' && (
+          <AiHubScreen
+            strings={strings}
+            sessions={aiSessions}
+            onOpenService={handleOpenAiService}
+            onLogoutService={handleLogoutAiService}
+            onOpenMenu={() => setMenuOpen(true)}
+          />
+        )}
+
+        {activeTab === 'myapps' && (
+          <MyAppsScreen
+            strings={strings}
+            apps={webApps}
+            openAddTrigger={openAddAppTrigger}
+            onAddApp={(name, url, color, iconUrl) => {
+              const now = Date.now();
+              const item: WebAppItem = {
+                id: makeId('app'),
+                name,
+                url,
+                color,
+                iconUrl,
+                createdAt: now,
+                updatedAt: now,
+              };
+              setWebApps((prev) => [item, ...prev]);
+              upsertWebAppRecord(user.uid, item).catch(() => undefined);
+            }}
+            onUpdateApp={(id, name, url, color, iconUrl) => {
+              setWebApps((prev) =>
+                prev.map((a) => {
+                  if (a.id !== id) return a;
+                  const updated: WebAppItem = {
+                    ...a,
+                    name,
+                    url,
+                    color,
+                    iconUrl: iconUrl ?? a.iconUrl,
+                    updatedAt: Date.now(),
+                  };
+                  upsertWebAppRecord(user.uid, updated).catch(() => undefined);
+                  return updated;
+                })
+              );
+            }}
+            onDeleteApp={(id) => {
+              setWebApps((prev) => prev.filter((a) => a.id !== id));
+              removeWebAppRecord(user.uid, id).catch(() => undefined);
+            }}
+            onLaunchApp={(app) => setLaunchedApp(app)}
+            onOpenMenu={() => setMenuOpen(true)}
+          />
+        )}
+
+        {activeTab === 'settings' && (
+          <SettingsScreen
+            strings={strings}
+            settings={settings}
+            user={user}
+            onUpdateSettings={handleUpdateSettings}
+            onRequestNotifications={handleRequestNotifications}
+            onClearLocalCache={handleClearLocalCache}
+            onSignOut={handleSignOut}
+            onDownloadAndroidZip={handleDownloadAndroidZip}
+            onOpenMenu={() => setMenuOpen(true)}
+            notificationPermission={notificationPermission}
+          />
+        )}
+      </main>
+
+      {!launchedApp && (
+        <FloatingPillBottomBar
+          activeTab={activeTab}
+          onSelect={setActiveTab}
+          strings={strings}
+          activeDownloadsCount={activeCount + queuedCount}
+        />
+      )}
+
+      <TopMenuDrawer
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        strings={strings}
+        user={user}
+        activeTab={activeTab}
+        onNavigate={setActiveTab}
+        onSignOut={handleSignOut}
+        onDownloadAndroidZip={() => {
+          handleDownloadAndroidZip().catch(() => showToast(strings.androidZipError));
+        }}
+      />
+
+      {launchedApp && (
+        <FullScreenWebAppView
+          app={launchedApp}
+          strings={strings}
+          onExit={() => setLaunchedApp(null)}
+        />
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl app-card border text-xs sm:text-sm font-medium shadow-2xl max-w-[90vw] text-center"
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
