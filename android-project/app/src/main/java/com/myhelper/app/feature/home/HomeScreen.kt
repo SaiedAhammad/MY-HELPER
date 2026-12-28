@@ -1,6 +1,5 @@
 package com.myhelper.app.feature.home
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,8 +21,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -34,30 +35,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.SubcomposeAsyncImage
 import com.myhelper.app.R
 import com.myhelper.app.core.data.DownloadEntity
 import com.myhelper.app.core.util.FormatUtils
+import com.myhelper.app.feature.downloads.VideoMetadata
+import com.myhelper.app.feature.downloads.VideoQualityOption
 import com.myhelper.app.ui.components.AnimatedRobotBadge
 import com.myhelper.app.ui.components.CircularDownloadButton
 
-private val QUALITY_OPTIONS = listOf(
-    "best" to R.string.quality_best,
-    "8k" to R.string.quality_8k,
-    "4k" to R.string.quality_4k,
-    "1080p" to R.string.quality_1080p,
-    "720p" to R.string.quality_720p,
-    "480p" to R.string.quality_480p,
-    "audio" to R.string.quality_audio
-)
+private fun formatDuration(sec: Long): String {
+    if (sec <= 0L) return ""
+    val h = sec / 3600
+    val m = (sec % 3600) / 60
+    val s = sec % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
 
 @Composable
 fun HomeScreen(
@@ -65,10 +66,14 @@ fun HomeScreen(
     onUrlChange: (String) -> Unit,
     selectedQuality: String,
     onQualityChange: (String) -> Unit,
+    probingInfo: Boolean,
+    videoInfo: VideoMetadata?,
+    probeError: String?,
     errorText: String?,
     featuredDownload: DownloadEntity?,
     totalSpeedBps: Long,
     onPrimaryAction: () -> Unit,
+    onDownloadThumbnail: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenMenu: () -> Unit
 ) {
@@ -82,16 +87,21 @@ fun HomeScreen(
         (featuredDownload.receivedBytes.toFloat() / featuredDownload.totalBytes.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
+    val qualityOptions: List<VideoQualityOption> = videoInfo?.qualities ?: listOf(
+        VideoQualityOption("best", stringResource(R.string.quality_auto_best)),
+        VideoQualityOption("audio", stringResource(R.string.quality_audio)),
+        VideoQualityOption("thumbnail", stringResource(R.string.quality_thumbnail))
+    )
+
     val buttonLabel = when (mode) {
         "downloading" -> stringResource(R.string.pause)
         "paused" -> stringResource(R.string.resume)
         else -> stringResource(R.string.download)
     }
+    val activeOptionLabel = qualityOptions.firstOrNull { it.key == selectedQuality }?.label
     val sublabel = if (mode != "idle" && featuredDownload != null && featuredDownload.totalBytes > 0) {
         "${(progress * 100).toInt()}%"
-    } else if (selectedQuality != "best") {
-        QUALITY_OPTIONS.firstOrNull { it.first == selectedQuality }?.let { stringResource(it.second) }
-    } else null
+    } else activeOptionLabel
 
     Column(
         modifier = Modifier
@@ -102,7 +112,7 @@ fun HomeScreen(
             .padding(top = 14.dp, bottom = 148.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Clean Header: HD Robot + App Name on left, Settings + Hamburger Menu on right
+        // Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -114,7 +124,7 @@ fun HomeScreen(
             ) {
                 AnimatedRobotBadge(
                     contentDescription = stringResource(R.string.app_name),
-                    isWorking = mode == "downloading" || totalSpeedBps > 0L,
+                    isWorking = mode == "downloading" || totalSpeedBps > 0L || probingInfo,
                     size = 44.dp
                 )
                 Spacer(Modifier.width(12.dp))
@@ -174,7 +184,7 @@ fun HomeScreen(
             }
         }
 
-        Spacer(Modifier.height(30.dp))
+        Spacer(Modifier.height(22.dp))
 
         // Link input with Paste button
         Row(
@@ -216,9 +226,100 @@ fun HomeScreen(
             )
         }
 
-        Spacer(Modifier.height(16.dp))
+        // Probing indicator or Real Video Preview Card (Title + Source Platform + Thumbnail)
+        if (probingInfo) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(20.dp))
+                Text(
+                    stringResource(R.string.checking_video_info),
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else if (videoInfo != null) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (!videoInfo.thumbnailUrl.isNullOrBlank()) {
+                    SubcomposeAsyncImage(
+                        model = videoInfo.thumbnailUrl,
+                        contentDescription = videoInfo.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(width = 86.dp, height = 58.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = videoInfo.sourcePlatform +
+                            if (videoInfo.durationSec > 0L) " · ${formatDuration(videoInfo.durationSec)}" else "",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = videoInfo.title,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onDownloadThumbnail)
+                            .padding(top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Image,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.download_thumbnail_btn),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        } else if (probeError != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                probeError,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp)
+            )
+        }
 
-        // Download Quality Selector
+        Spacer(Modifier.height(14.dp))
+
+        // Dynamic Quality Selector (ONLY real supported resolutions from the video!)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -227,7 +328,7 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = stringResource(R.string.quality_label),
+                text = if (videoInfo != null) stringResource(R.string.supported_qualities_label) else stringResource(R.string.quality_label),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -244,20 +345,30 @@ fun HomeScreen(
                 .padding(5.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            QUALITY_OPTIONS.forEach { (key, resId) ->
-                val active = selectedQuality == key
+            qualityOptions.forEach { option ->
+                val active = selectedQuality == option.key
+                val displayText = buildString {
+                    append(
+                        when (option.key) {
+                            "audio" -> stringResource(R.string.quality_audio)
+                            "thumbnail" -> stringResource(R.string.quality_thumbnail)
+                            else -> option.label
+                        }
+                    )
+                    if (option.sizeHint.isNotBlank()) {
+                        append(" · ${option.sizeHint}")
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(13.dp))
-                        .background(
-                            if (active) MaterialTheme.colorScheme.primary else Color.Transparent
-                        )
-                        .clickable { onQualityChange(key) }
+                        .background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .clickable { onQualityChange(option.key) }
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = stringResource(resId),
+                        text = displayText,
                         fontSize = 12.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -266,9 +377,9 @@ fun HomeScreen(
             }
         }
 
-        Spacer(Modifier.height(42.dp))
+        Spacer(Modifier.height(34.dp))
 
-        // Clean Hero Centerpiece: Round 3D Download Orb + Live Speed
+        // Hero Round 3D Download Orb
         CircularDownloadButton(
             mode = mode,
             progress = progress,
@@ -277,7 +388,7 @@ fun HomeScreen(
             onClick = onPrimaryAction
         )
 
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(20.dp))
         Text(
             text = "${stringResource(R.string.live_speed)}: ${FormatUtils.formatSpeed(totalSpeedBps)}",
             color = MaterialTheme.colorScheme.onBackground,
@@ -289,7 +400,7 @@ fun HomeScreen(
             text = featuredDownload?.fileName ?: stringResource(R.string.ready_to_download),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 12.sp,
-            maxLines = 1
+            maxLines = 2
         )
     }
 }

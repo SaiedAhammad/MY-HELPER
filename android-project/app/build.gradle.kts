@@ -11,6 +11,11 @@ val injectedVersionName = (project.findProperty("versionName") as? String)?.take
 val releaseKeystoreFile = System.getenv("SIGNING_STORE_FILE")?.let { file(it) }
 val hasReleaseKeystore = releaseKeystoreFile != null && releaseKeystoreFile.exists()
 
+val injectedFirebaseApiKey = (project.findProperty("firebaseApiKey") as? String)
+    ?.takeIf { it.isNotBlank() } ?: "AIzaSyCWfXJM41syQQgpIAawMPTcxwk_E_eZnDo"
+val injectedGoogleClientId = (project.findProperty("googleWebClientId") as? String)
+    ?.takeIf { it.isNotBlank() } ?: "911993563715-cv0v2tat0470nf0mhn5741assbimdqf0.apps.googleusercontent.com"
+
 android {
     namespace = "com.myhelper.app"
     compileSdk = 35
@@ -23,6 +28,8 @@ android {
         versionName = injectedVersionName
 
         buildConfigField("String", "GITHUB_REPO", "\"$injectedGithubRepo\"")
+        buildConfigField("String", "FIREBASE_API_KEY", "\"$injectedFirebaseApiKey\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$injectedGoogleClientId\"")
         resourceConfigurations += listOf("en", "bn")
 
         ndk {
@@ -104,6 +111,10 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
     // Native on-device yt-dlp + ffmpeg engine for YouTube, Facebook, Instagram, TikTok, etc.
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")

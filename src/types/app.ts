@@ -1,8 +1,8 @@
 export type LanguageCode = 'en' | 'bn';
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type TabId = 'home' | 'downloads' | 'aihub' | 'myapps' | 'settings';
+export type TabId = 'home' | 'downloads' | 'aihub' | 'myapps' | 'vpn' | 'settings';
 export type DownloadType = 'image' | 'media' | 'document' | 'other';
-export type DownloadQuality = 'best' | '8k' | '4k' | '1080p' | '720p' | '480p' | 'audio';
+export type DownloadQuality = 'best' | '8k' | '4k' | '1080p' | '720p' | '480p' | 'audio' | 'thumbnail';
 export type AiServiceId = string;
 
 export type DownloadStatus =

@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,7 +42,9 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -75,17 +76,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import coil.compose.AsyncImage
 import com.myhelper.app.core.data.AppDatabase
 import com.myhelper.app.core.data.SettingsDataStore
 import com.myhelper.app.core.data.UserSettings
 import com.myhelper.app.core.data.WebAppEntity
+import com.myhelper.app.core.util.FormatUtils
 import com.myhelper.app.feature.aihub.AiHubScreen
 import com.myhelper.app.feature.downloads.DownloadForegroundService
 import com.myhelper.app.feature.downloads.DownloadsScreen
+import com.myhelper.app.feature.downloads.VideoMetadata
+import com.myhelper.app.feature.downloads.YtDlpEngine
 import com.myhelper.app.feature.home.HomeScreen
 import com.myhelper.app.feature.myapps.MyAppsScreen
 import com.myhelper.app.feature.myapps.WebAppFullScreenView
 import com.myhelper.app.feature.settings.SettingsScreen
+import com.myhelper.app.feature.vpn.VpnScreen
 import com.myhelper.app.ui.components.FloatingPillBottomBar
 import com.myhelper.app.ui.components.HelperTab
 import com.myhelper.app.ui.theme.AccentCyan
@@ -93,8 +99,10 @@ import com.myhelper.app.ui.theme.BrandNavy
 import com.myhelper.app.ui.theme.BrandPurple
 import com.myhelper.app.ui.theme.BrandTeal
 import com.myhelper.app.ui.theme.MyHelperTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
@@ -133,8 +141,50 @@ class MainActivity : AppCompatActivity() {
             var inputError by remember { mutableStateOf<String?>(null) }
             var launchedWebApp by remember { mutableStateOf(pinnedAppState.value) }
 
+            var probingInfo by remember { mutableStateOf(false) }
+            var videoInfo by remember { mutableStateOf<VideoMetadata?>(null) }
+            var probeError by remember { mutableStateOf<String?>(null) }
+
             LaunchedEffect(settings.defaultQuality) {
-                selectedQuality = settings.defaultQuality
+                if (videoInfo == null) {
+                    selectedQuality = settings.defaultQuality
+                }
+            }
+
+            // Auto-probe real title, source platform, thumbnail & supported resolutions when a video link is pasted!
+            LaunchedEffect(urlInput) {
+                val trimmed = urlInput.trim()
+                if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+                    videoInfo = null
+                    probeError = null
+                    probingInfo = false
+                    return@LaunchedEffect
+                }
+                if (!FormatUtils.isUnsupportedVideoPageUrl(trimmed)) {
+                    videoInfo = null
+                    probeError = null
+                    probingInfo = false
+                    return@LaunchedEffect
+                }
+                if (videoInfo?.url == trimmed) return@LaunchedEffect
+
+                delay(650L)
+                probingInfo = true
+                probeError = null
+                videoInfo = null
+                val res = withContext(Dispatchers.IO) {
+                    runCatching { YtDlpEngine.fetchVideoInfo(this@MainActivity, trimmed) }
+                }
+                probingInfo = false
+                res.onSuccess { info ->
+                    videoInfo = info
+                    val firstVideo = info.qualities.firstOrNull { it.key != "audio" && it.key != "thumbnail" }
+                    if (info.qualities.none { it.key == selectedQuality } && firstVideo != null) {
+                        selectedQuality = firstVideo.key
+                    }
+                }.onFailure {
+                    probeError = getString(R.string.probe_fallback_hint)
+                }
             }
 
             LaunchedEffect(Unit) {
@@ -199,13 +249,47 @@ class MainActivity : AppCompatActivity() {
                                             }
                                         }
 
-                                        Spacer(Modifier.height(22.dp))
+                                        if (settings.userEmail.isNotBlank()) {
+                                            Spacer(Modifier.height(14.dp))
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                if (settings.userPhotoUrl.isNotBlank()) {
+                                                    AsyncImage(
+                                                        model = settings.userPhotoUrl,
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.size(32.dp).clip(CircleShape)
+                                                    )
+                                                    Spacer(Modifier.width(10.dp))
+                                                }
+                                                Column {
+                                                    Text(settings.userName.ifBlank { settings.userEmail }, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                                    Text(settings.userEmail, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                        } else {
+                                            Spacer(Modifier.height(10.dp))
+                                            Text(
+                                                text = stringResource(R.string.sign_in_google),
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.clickable {
+                                                    currentRoute = "Settings"
+                                                    scope.launch { drawerState.close() }
+                                                }
+                                            )
+                                        }
+
+                                        Spacer(Modifier.height(16.dp))
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                                        Spacer(Modifier.height(12.dp))
 
                                         val drawerItems = listOf(
                                             Triple(HelperTab.Home.name, R.string.nav_home, Icons.Rounded.Home),
                                             Triple(HelperTab.Downloads.name, R.string.nav_downloads, Icons.Rounded.Download),
                                             Triple(HelperTab.AiHub.name, R.string.nav_ai_hub, Icons.Rounded.AutoAwesome),
                                             Triple(HelperTab.MyApps.name, R.string.nav_my_apps, Icons.Rounded.GridView),
+                                            Triple(HelperTab.Vpn.name, R.string.nav_vpn, Icons.Rounded.Shield),
                                             Triple("Settings", R.string.nav_settings, Icons.Rounded.Settings)
                                         )
                                         drawerItems.forEach { (route, labelRes, icon) ->
@@ -251,10 +335,10 @@ class MainActivity : AppCompatActivity() {
                                                 inputError = null
                                             },
                                             selectedQuality = selectedQuality,
-                                            onQualityChange = {
-                                                selectedQuality = it
-                                                scope.launch { settingsStore.setDefaultQuality(it) }
-                                            },
+                                            onQualityChange = { selectedQuality = it },
+                                            probingInfo = probingInfo,
+                                            videoInfo = videoInfo,
+                                            probeError = probeError,
                                             errorText = inputError,
                                             featuredDownload = featured,
                                             totalSpeedBps = totalSpeed,
@@ -262,25 +346,37 @@ class MainActivity : AppCompatActivity() {
                                                 val trimmed = urlInput.trim()
                                                 if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
                                                     DownloadForegroundService.enqueue(
-                                                        this@MainActivity,
-                                                        UUID.randomUUID().toString(),
-                                                        trimmed,
-                                                        selectedQuality
+                                                        context = this@MainActivity,
+                                                        id = UUID.randomUUID().toString(),
+                                                        url = trimmed,
+                                                        quality = selectedQuality,
+                                                        customTitle = videoInfo?.title,
+                                                        sourcePlatform = videoInfo?.sourcePlatform
                                                     )
                                                     urlInput = ""
+                                                    videoInfo = null
                                                 } else if (featured != null) {
                                                     val action = if (featured.status == "downloading") {
                                                         DownloadForegroundService.ACTION_PAUSE
                                                     } else {
                                                         DownloadForegroundService.ACTION_RESUME
                                                     }
-                                                    DownloadForegroundService.sendAction(
-                                                        this@MainActivity,
-                                                        action,
-                                                        featured.id
-                                                    )
+                                                    DownloadForegroundService.sendAction(this@MainActivity, action, featured.id)
                                                 } else {
                                                     inputError = getString(R.string.invalid_url)
+                                                }
+                                            },
+                                            onDownloadThumbnail = {
+                                                val trimmed = urlInput.trim()
+                                                if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                                                    DownloadForegroundService.enqueue(
+                                                        context = this@MainActivity,
+                                                        id = UUID.randomUUID().toString(),
+                                                        url = trimmed,
+                                                        quality = "thumbnail",
+                                                        customTitle = videoInfo?.title,
+                                                        sourcePlatform = videoInfo?.sourcePlatform
+                                                    )
                                                 }
                                             },
                                             onOpenSettings = { currentRoute = "Settings" },
@@ -295,6 +391,10 @@ class MainActivity : AppCompatActivity() {
 
                                         HelperTab.AiHub.name -> AiHubScreen(
                                             customAis = customAis,
+                                            chromeTabAiIds = settings.chromeTabAiIds,
+                                            onToggleChromeMode = { aiId, useChrome ->
+                                                scope.launch { settingsStore.toggleAiChromeMode(aiId, useChrome) }
+                                            },
                                             onAddCustomAi = { entity -> scope.launch { db.customAiDao().insert(entity) } },
                                             onDeleteCustomAi = { id -> scope.launch { db.customAiDao().deleteById(id) } },
                                             onLaunchWebApp = { app -> launchedWebApp = app },
@@ -309,6 +409,10 @@ class MainActivity : AppCompatActivity() {
                                             onOpenMenu = { scope.launch { drawerState.open() } }
                                         )
 
+                                        HelperTab.Vpn.name -> VpnScreen(
+                                            onOpenMenu = { scope.launch { drawerState.open() } }
+                                        )
+
                                         else -> SettingsScreen(
                                             settings = settings,
                                             store = settingsStore,
@@ -318,7 +422,6 @@ class MainActivity : AppCompatActivity() {
                                     }
                                 }
 
-                                // Hide floating pill on Settings so bottom About/Update cards never overlap
                                 if (currentRoute != "Settings") {
                                     FloatingPillBottomBar(
                                         activeRoute = currentRoute,
@@ -330,7 +433,6 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // Soft animated intro splash on launch
                     AnimatedVisibility(
                         visible = showAnimatedSplash,
                         enter = fadeIn(tween(150)),
@@ -401,9 +503,7 @@ private fun AnimatedSplashOverlay() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.linearGradient(listOf(BrandTeal, BrandNavy, BrandPurple))
-            )
+            .background(Brush.linearGradient(listOf(BrandTeal, BrandNavy, BrandPurple)))
             .clickable(enabled = false) { },
         contentAlignment = Alignment.Center
     ) {

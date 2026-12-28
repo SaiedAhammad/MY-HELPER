@@ -58,6 +58,8 @@ import { AiHubScreen } from './features/aihub/AiHubScreen';
 import { MyAppsScreen } from './features/myapps/MyAppsScreen';
 import { FullScreenWebAppView } from './features/myapps/FullScreenWebAppView';
 import { SettingsScreen } from './features/settings/SettingsScreen';
+import { VpnScreen } from './features/vpn/VpnScreen';
+import { VpnScreen } from './features/vpn/VpnScreen';
 
 function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -999,6 +1001,14 @@ export default function App() {
             onLaunchApp={(app) => setLaunchedApp(app)}
             onOpenMenu={() => setMenuOpen(true)}
           />
+        )}
+
+        {activeTab === 'vpn' && (
+          <VpnScreen strings={strings} onOpenMenu={() => setMenuOpen(true)} />
+        )}
+
+        {activeTab === 'vpn' && (
+          <VpnScreen strings={strings} onOpenMenu={() => setMenuOpen(true)} />
         )}
 
         {activeTab === 'settings' && (

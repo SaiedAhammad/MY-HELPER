@@ -346,6 +346,7 @@ fun WebAppFullScreenView(
                                 if (scheme == "http" || scheme == "https") {
                                     // Google blocks OAuth sign-in inside embedded WebViews; route to Chrome Tab
                                     if (isGoogleOAuthUrl(targetUrl)) {
+                                        Toast.makeText(ctx, R.string.webview_google_chrome_toast, Toast.LENGTH_LONG).show()
                                         CustomTabsHelper.open(ctx, targetUrl, surfaceColorArgb)
                                         return true
                                     }

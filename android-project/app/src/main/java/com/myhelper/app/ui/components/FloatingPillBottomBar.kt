@@ -26,10 +26,12 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -58,7 +60,8 @@ enum class HelperTab(
     Home(R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home),
     Downloads(R.string.nav_downloads, Icons.Filled.Download, Icons.Outlined.Download),
     AiHub(R.string.nav_ai_hub, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
-    MyApps(R.string.nav_my_apps, Icons.Filled.GridView, Icons.Outlined.GridView)
+    MyApps(R.string.nav_my_apps, Icons.Filled.GridView, Icons.Outlined.GridView),
+    Vpn(R.string.nav_vpn, Icons.Filled.Shield, Icons.Outlined.Shield)
 }
 
 @Composable
@@ -81,18 +84,18 @@ fun FloatingPillBottomBar(
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth(0.84f)
-                .height(74.dp)
+                .fillMaxWidth(0.94f)
+                .height(72.dp)
                 .shadow(
                     elevation = 20.dp,
-                    shape = RoundedCornerShape(37.dp),
+                    shape = RoundedCornerShape(36.dp),
                     ambientColor = Color.Black.copy(alpha = 0.35f),
                     spotColor = Color.Black.copy(alpha = 0.35f)
                 )
-                .clip(RoundedCornerShape(37.dp))
+                .clip(RoundedCornerShape(36.dp))
                 .background(surfaceColor)
-                .border(1.dp, borderColor, RoundedCornerShape(37.dp))
-                .padding(horizontal = 10.dp),
+                .border(1.dp, borderColor, RoundedCornerShape(36.dp))
+                .padding(horizontal = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -104,7 +107,7 @@ fun FloatingPillBottomBar(
                     label = "tabTint"
                 )
                 val iconScale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.1f else 1f,
+                    targetValue = if (isSelected) 1.08f else 1f,
                     animationSpec = tween(180),
                     label = "tabScale"
                 )
@@ -117,7 +120,7 @@ fun FloatingPillBottomBar(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .height(60.dp)
+                        .height(58.dp)
                         .clip(CircleShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -132,10 +135,10 @@ fun FloatingPillBottomBar(
                         contentDescription = stringResource(tab.labelRes),
                         tint = tint,
                         modifier = Modifier
-                            .size(22.dp)
+                            .size(21.dp)
                             .scale(iconScale)
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(3.dp))
                     Box(
                         modifier = Modifier
                             .size(4.dp)
@@ -147,7 +150,7 @@ fun FloatingPillBottomBar(
                     Text(
                         text = stringResource(tab.labelRes),
                         color = tint,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                         maxLines = 1
                     )

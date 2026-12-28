@@ -191,6 +191,8 @@ private fun DownloadItemCard(
         FormatUtils.formatBytes(item.receivedBytes)
     }
 
+    val sourcePlatform = remember(item.url) { YtDlpEngine.detectSourcePlatform(item.url) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -204,11 +206,11 @@ private fun DownloadItemCard(
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp,
-            maxLines = 1
+            maxLines = 2
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "$statusText · $progressMeta" +
+            text = "$sourcePlatform · $statusText · $progressMeta" +
                 if (item.speedBps > 0) " · ${FormatUtils.formatSpeed(item.speedBps)}" else "",
             fontSize = 12.sp,
             color = if (item.status == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant

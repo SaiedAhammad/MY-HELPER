@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, Home, LayoutGrid, Sparkles } from 'lucide-react';
+import { Download, Home, LayoutGrid, Shield, Sparkles } from 'lucide-react';
 import { TabId } from '../types/app';
 import { StringResources } from '../i18n/strings';
 
@@ -22,26 +22,32 @@ export const FloatingPillBottomBar: React.FC<FloatingPillBottomBarProps> = ({
     {
       id: 'home',
       label: strings.navHome,
-      icon: <Home className="w-[22px] h-[22px]" strokeWidth={1.8} />,
-      activeIcon: <Home className="w-[22px] h-[22px]" strokeWidth={2.2} fill="currentColor" />,
+      icon: <Home className="w-[21px] h-[21px]" strokeWidth={1.8} />,
+      activeIcon: <Home className="w-[21px] h-[21px]" strokeWidth={2.2} fill="currentColor" />,
     },
     {
       id: 'downloads',
       label: strings.navDownloads,
-      icon: <Download className="w-[22px] h-[22px]" strokeWidth={1.8} />,
-      activeIcon: <Download className="w-[22px] h-[22px]" strokeWidth={2.5} />,
+      icon: <Download className="w-[21px] h-[21px]" strokeWidth={1.8} />,
+      activeIcon: <Download className="w-[21px] h-[21px]" strokeWidth={2.5} />,
     },
     {
       id: 'aihub',
       label: strings.navAiHub,
-      icon: <Sparkles className="w-[22px] h-[22px]" strokeWidth={1.8} />,
-      activeIcon: <Sparkles className="w-[22px] h-[22px]" strokeWidth={2.1} fill="currentColor" />,
+      icon: <Sparkles className="w-[21px] h-[21px]" strokeWidth={1.8} />,
+      activeIcon: <Sparkles className="w-[21px] h-[21px]" strokeWidth={2.1} fill="currentColor" />,
     },
     {
       id: 'myapps',
       label: strings.navMyApps,
-      icon: <LayoutGrid className="w-[22px] h-[22px]" strokeWidth={1.8} />,
-      activeIcon: <LayoutGrid className="w-[22px] h-[22px]" strokeWidth={2.1} fill="currentColor" />,
+      icon: <LayoutGrid className="w-[21px] h-[21px]" strokeWidth={1.8} />,
+      activeIcon: <LayoutGrid className="w-[21px] h-[21px]" strokeWidth={2.1} fill="currentColor" />,
+    },
+    {
+      id: 'vpn',
+      label: strings.navVpn,
+      icon: <Shield className="w-[21px] h-[21px]" strokeWidth={1.8} />,
+      activeIcon: <Shield className="w-[21px] h-[21px]" strokeWidth={2.1} fill="currentColor" />,
     },
   ];
 
@@ -52,10 +58,10 @@ export const FloatingPillBottomBar: React.FC<FloatingPillBottomBarProps> = ({
   };
 
   return (
-    <div className="fixed bottom-0 inset-x-0 z-40 pointer-events-none flex justify-center pb-safe-nav px-4">
+    <div className="fixed bottom-0 inset-x-0 z-40 pointer-events-none flex justify-center pb-safe-nav px-3">
       <nav
         aria-label="Primary navigation"
-        className="pointer-events-auto w-[84%] min-w-[292px] max-w-[420px] h-[74px] rounded-full transparent-pill-dock grid grid-cols-4 items-center px-2"
+        className="pointer-events-auto w-[94%] min-w-[300px] max-w-[440px] h-[72px] rounded-full transparent-pill-dock grid grid-cols-5 items-center px-1.5"
       >
         {items.map((item) => {
           const isSelected = activeTab === item.id;
@@ -65,7 +71,7 @@ export const FloatingPillBottomBar: React.FC<FloatingPillBottomBarProps> = ({
               type="button"
               onClick={() => handleClick(item.id)}
               aria-current={isSelected ? 'page' : undefined}
-              className={`relative flex flex-col items-center justify-center h-[60px] rounded-full cursor-pointer select-none helper-press ${
+              className={`relative flex flex-col items-center justify-center h-[58px] rounded-full cursor-pointer select-none helper-press ${
                 isSelected
                   ? 'app-accent-text drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]'
                   : 'text-[#16224A]/85 dark:text-white/90 hover:text-[#16224A] dark:hover:text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.25)]'
@@ -80,7 +86,7 @@ export const FloatingPillBottomBar: React.FC<FloatingPillBottomBarProps> = ({
 
               <span
                 className={`relative flex items-center justify-center transition-transform duration-200 ${
-                  isSelected ? 'scale-110 -translate-y-0.5' : 'scale-100'
+                  isSelected ? 'scale-108 -translate-y-0.5' : 'scale-100'
                 }`}
               >
                 {isSelected ? item.activeIcon : item.icon}
@@ -102,7 +108,7 @@ export const FloatingPillBottomBar: React.FC<FloatingPillBottomBarProps> = ({
                 aria-hidden="true"
               />
               <span
-                className={`mt-0.5 text-[11px] leading-none whitespace-nowrap transition-all duration-200 ${
+                className={`mt-0.5 text-[10px] leading-none whitespace-nowrap transition-all duration-200 ${
                   isSelected ? 'font-bold' : 'font-medium'
                 }`}
               >

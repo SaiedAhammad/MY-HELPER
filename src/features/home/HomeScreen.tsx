@@ -1,5 +1,5 @@
-import React, { useRef } from 'react';
-import { ClipboardPaste, Menu, Settings, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ClipboardPaste, Image as ImageIcon, Menu, Settings, X } from 'lucide-react';
 import {
   DownloadItem,
   DownloadQuality,
@@ -46,6 +46,36 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenSettings,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [videoInfo, setVideoInfo] = useState<{
+    url: string;
+    title: string;
+    sourcePlatform: string;
+    thumbnailUrl: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const trimmed = urlInput.trim();
+    if (!/^https?:\/\//i.test(trimmed)) {
+      setVideoInfo(null);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/video-info?url=${encodeURIComponent(trimmed)}`);
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          url: string;
+          title: string;
+          sourcePlatform: string;
+          thumbnailUrl: string;
+        };
+        setVideoInfo(data);
+      } catch {
+        setVideoInfo(null);
+      }
+    }, 550);
+    return () => window.clearTimeout(timer);
+  }, [urlInput]);
 
   const orbMode: 'idle' | 'downloading' | 'paused' = featuredDownload
     ? featuredDownload.status === 'downloading'
@@ -171,6 +201,72 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </p>
         )}
       </form>
+
+      {videoInfo && (
+        <div className="mt-3 rounded-2xl app-card border p-3 flex items-center gap-3 soft-3d-card">
+          {videoInfo.thumbnailUrl && (
+            <img
+              src={videoInfo.thumbnailUrl}
+              alt={videoInfo.title}
+              className="w-24 h-14 rounded-xl object-cover shrink-0 border border-[var(--app-border)]"
+            />
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-bold app-accent-text">{videoInfo.sourcePlatform}</p>
+            <p className="text-xs sm:text-sm font-bold line-clamp-2">{videoInfo.title}</p>
+            {videoInfo.thumbnailUrl && (
+              <button
+                type="button"
+                onClick={() => {
+                  const link = document.createElement('a');
+                  link.href = `/api/download-proxy?url=${encodeURIComponent(videoInfo.thumbnailUrl)}`;
+                  link.download = `${videoInfo.title.slice(0, 60)} - thumbnail.jpg`;
+                  document.body.appendChild(link);
+                  link.click();
+                  link.remove();
+                }}
+                className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold app-accent-text cursor-pointer"
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>{strings.qualityThumbnail}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {videoInfo && (
+        <div className="mt-3 rounded-2xl app-card border p-3 flex items-center gap-3 soft-3d-card">
+          {videoInfo.thumbnailUrl && (
+            <img
+              src={videoInfo.thumbnailUrl}
+              alt={videoInfo.title}
+              className="w-24 h-14 rounded-xl object-cover shrink-0 border border-[var(--app-border)]"
+            />
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-bold app-accent-text">{videoInfo.sourcePlatform}</p>
+            <p className="text-xs sm:text-sm font-bold line-clamp-2">{videoInfo.title}</p>
+            {videoInfo.thumbnailUrl && (
+              <button
+                type="button"
+                onClick={() => {
+                  const link = document.createElement('a');
+                  link.href = `/api/download-proxy?url=${encodeURIComponent(videoInfo.thumbnailUrl)}`;
+                  link.download = `${videoInfo.title.slice(0, 60)} - thumbnail.jpg`;
+                  document.body.appendChild(link);
+                  link.click();
+                  link.remove();
+                }}
+                className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold app-accent-text cursor-pointer"
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>{strings.qualityThumbnail}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Quality Version Selector (Original / 8K / 4K / 1080p / 720p / 480p / Audio) */}
       <div className="mt-4">

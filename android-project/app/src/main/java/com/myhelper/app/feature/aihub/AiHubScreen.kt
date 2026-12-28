@@ -79,6 +79,8 @@ val DEFAULT_AI_HUB = listOf(
 @Composable
 fun AiHubScreen(
     customAis: List<CustomAiEntity>,
+    chromeTabAiIds: Set<String>,
+    onToggleChromeMode: (aiId: String, useChrome: Boolean) -> Unit,
     onAddCustomAi: (CustomAiEntity) -> Unit,
     onDeleteCustomAi: (String) -> Unit,
     onLaunchWebApp: (WebAppEntity) -> Unit,
@@ -274,6 +276,7 @@ fun AiHubScreen(
                     }
 
                     Spacer(Modifier.height(12.dp))
+                    val useChrome = item.id in chromeTabAiIds
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -281,31 +284,41 @@ fun AiHubScreen(
                         Button(
                             modifier = Modifier.weight(1f),
                             onClick = {
-                                onLaunchWebApp(
-                                    WebAppEntity(
-                                        id = "ai_${item.id}",
-                                        name = item.name,
-                                        url = item.url,
-                                        colorHex = item.colorHex,
-                                        createdAt = 0L,
-                                        updatedAt = 0L
+                                if (useChrome) {
+                                    CustomTabsHelper.open(context, item.url, surfaceArgb)
+                                } else {
+                                    onLaunchWebApp(
+                                        WebAppEntity(
+                                            id = "ai_${item.id}",
+                                            name = item.name,
+                                            url = item.url,
+                                            colorHex = item.colorHex,
+                                            createdAt = 0L,
+                                            updatedAt = 0L
+                                        )
                                     )
-                                )
+                                }
                             }
                         ) {
-                            Text(stringResource(R.string.open), fontWeight = FontWeight.Bold)
+                            Text(
+                                text = stringResource(if (useChrome) R.string.ai_open_chrome else R.string.open),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
                         }
-                        IconButton(
-                            onClick = { CustomTabsHelper.open(context, item.url, surfaceArgb) },
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                        OutlinedButton(
+                            onClick = { onToggleChromeMode(item.id, !useChrome) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             Icon(
                                 Icons.Rounded.OpenInBrowser,
-                                contentDescription = stringResource(R.string.webview_open_chrome_tab),
-                                tint = MaterialTheme.colorScheme.primary
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(if (useChrome) R.string.ai_mode_chrome else R.string.ai_mode_app),
+                                fontSize = 11.sp
                             )
                         }
                         OutlinedButton(
@@ -316,7 +329,7 @@ fun AiHubScreen(
                                 Toast.makeText(context, R.string.ai_logged_out_toast, Toast.LENGTH_SHORT).show()
                             }
                         ) {
-                            Text(stringResource(R.string.ai_logout))
+                            Text(stringResource(R.string.ai_logout), fontSize = 11.sp)
                         }
                     }
                 }

@@ -7,6 +7,7 @@ export interface StringResources {
   navDownloads: string;
   navAiHub: string;
   navMyApps: string;
+  navVpn: string;
   navSettings: string;
   menuTitle: string;
   menuTools: string;
@@ -52,6 +53,16 @@ export interface StringResources {
   quality720p: string;
   quality480p: string;
   qualityAudio: string;
+  qualityThumbnail: string;
+  vpnTitle: string;
+  vpnSubtitle: string;
+  vpnWebHint: string;
+  vpnMoreTools: string;
+  qualityThumbnail: string;
+  vpnTitle: string;
+  vpnSubtitle: string;
+  vpnWebHint: string;
+  vpnMoreTools: string;
   videoEngineNote: string;
   imageResizeNote: string;
 
@@ -212,6 +223,8 @@ export function getQualityLabel(strings: StringResources, q: DownloadQuality): s
     case '720p': return strings.quality720p;
     case '480p': return strings.quality480p;
     case 'audio': return strings.qualityAudio;
+    case 'thumbnail': return strings.qualityThumbnail;
+    case 'thumbnail': return strings.qualityThumbnail;
     default: return strings.qualityBest;
   }
 }
@@ -224,6 +237,7 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     navDownloads: 'Downloads',
     navAiHub: 'AI Hub',
     navMyApps: 'My Apps',
+    navVpn: 'VPN',
     navSettings: 'Settings',
     menuTitle: 'Menu',
     menuTools: 'Settings',
@@ -267,6 +281,16 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     quality720p: '720p',
     quality480p: '480p',
     qualityAudio: 'Audio',
+    qualityThumbnail: 'Thumbnail',
+    vpnTitle: 'My Helper VPN',
+    vpnSubtitle: '20+ live free public servers (.ovpn)',
+    vpnWebHint: 'Download any .ovpn profile here, or connect directly inside the Android APK.',
+    vpnMoreTools: 'More VPN Tools',
+    qualityThumbnail: 'Thumbnail',
+    vpnTitle: 'My Helper VPN',
+    vpnSubtitle: '20+ live free public servers (.ovpn)',
+    vpnWebHint: 'Download any .ovpn profile here, or connect directly inside the Android APK.',
+    vpnMoreTools: 'More VPN Tools',
     videoEngineNote: 'Selected quality is saved. Streaming sites (like YouTube) need native yt-dlp inside the Android app.',
     imageResizeNote: 'Images automatically scale down to your chosen resolution when smaller than the original.',
 
@@ -421,6 +445,7 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     navDownloads: 'ডাউনলোড',
     navAiHub: 'AI Hub',
     navMyApps: 'আমার অ্যাপ',
+    navVpn: 'VPN',
     navSettings: 'সেটিংস',
     menuTitle: 'মেনু',
     menuTools: 'সেটিংস',
@@ -464,6 +489,16 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     quality720p: '720p',
     quality480p: '480p',
     qualityAudio: 'অডিও',
+    qualityThumbnail: 'থাম্বনেইল',
+    vpnTitle: 'My Helper VPN',
+    vpnSubtitle: '২০+ ফ্রি পাবলিক সার্ভার (.ovpn)',
+    vpnWebHint: 'এখান থেকে যেকোনো .ovpn ফাইল নামান, অথবা Android APK-এর ভেতরে সরাসরি কানেক্ট করুন।',
+    vpnMoreTools: 'আরও VPN ফিচার',
+    qualityThumbnail: 'থাম্বনেইল',
+    vpnTitle: 'My Helper VPN',
+    vpnSubtitle: '২০+ ফ্রি পাবলিক সার্ভার (.ovpn)',
+    vpnWebHint: 'এখান থেকে যেকোনো .ovpn ফাইল নামান, অথবা Android APK-এর ভেতরে সরাসরি কানেক্ট করুন।',
+    vpnMoreTools: 'আরও VPN ফিচার',
     videoEngineNote: 'নির্বাচিত কোয়ালিটি সেভ থাকে। YouTube-এর মতো স্ট্রিমিং সাইটের জন্য নেটিভ অ্যান্ড্রয়েড অ্যাপে yt-dlp দরকার।',
     imageResizeNote: 'বড় ছবির ক্ষেত্রে পছন্দের সাইজে (4K/1080p/720p/480p) রিসাইজ হয়ে ডাউনলোড হয়।',
 

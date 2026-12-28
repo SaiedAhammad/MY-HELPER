@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -18,8 +19,17 @@ data class UserSettings(
     val wifiOnly: Boolean = false,
     val maxSimultaneous: Int = 2,
     val notificationsEnabled: Boolean = true,
-    val defaultQuality: String = "best"
+    val defaultQuality: String = "best",
+    val userUid: String = "",
+    val userEmail: String = "",
+    val userName: String = "",
+    val userPhotoUrl: String = "",
+    val userRefreshToken: String = "",
+    // Google-owned AIs default to Chrome Custom Tab so your Google login stays signed in permanently!
+    val chromeTabAiIds: Set<String> = DEFAULT_CHROME_TAB_AIS
 )
+
+val DEFAULT_CHROME_TAB_AIS = setOf("gemini", "notebooklm")
 
 class SettingsDataStore(private val context: Context) {
     private object Keys {
@@ -30,6 +40,12 @@ class SettingsDataStore(private val context: Context) {
         val MAX_SIMULTANEOUS = intPreferencesKey("max_simultaneous")
         val NOTIFICATIONS = booleanPreferencesKey("notifications_enabled")
         val DEFAULT_QUALITY = stringPreferencesKey("default_quality")
+        val USER_UID = stringPreferencesKey("user_uid")
+        val USER_EMAIL = stringPreferencesKey("user_email")
+        val USER_NAME = stringPreferencesKey("user_name")
+        val USER_PHOTO = stringPreferencesKey("user_photo")
+        val USER_REFRESH_TOKEN = stringPreferencesKey("user_refresh_token")
+        val CHROME_TAB_AI_IDS = stringSetPreferencesKey("chrome_tab_ai_ids")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -40,7 +56,13 @@ class SettingsDataStore(private val context: Context) {
             wifiOnly = prefs[Keys.WIFI_ONLY] ?: false,
             maxSimultaneous = (prefs[Keys.MAX_SIMULTANEOUS] ?: 2).coerceIn(1, 3),
             notificationsEnabled = prefs[Keys.NOTIFICATIONS] ?: true,
-            defaultQuality = prefs[Keys.DEFAULT_QUALITY] ?: "best"
+            defaultQuality = prefs[Keys.DEFAULT_QUALITY] ?: "best",
+            userUid = prefs[Keys.USER_UID] ?: "",
+            userEmail = prefs[Keys.USER_EMAIL] ?: "",
+            userName = prefs[Keys.USER_NAME] ?: "",
+            userPhotoUrl = prefs[Keys.USER_PHOTO] ?: "",
+            userRefreshToken = prefs[Keys.USER_REFRESH_TOKEN] ?: "",
+            chromeTabAiIds = prefs[Keys.CHROME_TAB_AI_IDS] ?: DEFAULT_CHROME_TAB_AIS
         )
     }
 
@@ -70,5 +92,33 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setDefaultQuality(quality: String) {
         context.dataStore.edit { it[Keys.DEFAULT_QUALITY] = quality }
+    }
+
+    suspend fun saveUserAccount(uid: String, email: String, name: String, photoUrl: String, refreshToken: String) {
+        context.dataStore.edit {
+            it[Keys.USER_UID] = uid
+            it[Keys.USER_EMAIL] = email
+            it[Keys.USER_NAME] = name
+            it[Keys.USER_PHOTO] = photoUrl
+            it[Keys.USER_REFRESH_TOKEN] = refreshToken
+        }
+    }
+
+    suspend fun clearUserAccount() {
+        context.dataStore.edit {
+            it.remove(Keys.USER_UID)
+            it.remove(Keys.USER_EMAIL)
+            it.remove(Keys.USER_NAME)
+            it.remove(Keys.USER_PHOTO)
+            it.remove(Keys.USER_REFRESH_TOKEN)
+        }
+    }
+
+    suspend fun toggleAiChromeMode(aiId: String, useChromeTab: Boolean) {
+        context.dataStore.edit { prefs ->
+            val current = (prefs[Keys.CHROME_TAB_AI_IDS] ?: DEFAULT_CHROME_TAB_AIS).toMutableSet()
+            if (useChromeTab) current.add(aiId) else current.remove(aiId)
+            prefs[Keys.CHROME_TAB_AI_IDS] = current
+        }
     }
 }

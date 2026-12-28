@@ -50,8 +50,8 @@ jobs:
             set +o pipefail
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
             set -o pipefail
-            if [ ! -d "$SDK_ROOT/platforms/android-35" ] || [ ! -d "$SDK_ROOT/build-tools/35.0.0" ]; then
-              "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+            if [ ! -d "$SDK_ROOT/platforms/android-35" ] || [ ! -d "$SDK_ROOT/build-tools/35.0.0" ] || [ ! -d "$SDK_ROOT/ndk/27.0.12077973" ] || [ ! -d "$SDK_ROOT/cmake/3.22.1" ]; then
+              "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
             fi
           fi
           ls -la "$SDK_ROOT/platforms" || true
@@ -73,6 +73,22 @@ jobs:
           fi
           ls -lh android-project/app/src/main/res/drawable-nodpi/
 
+      - name: Cache native OpenVPN 3 engine (.so)
+        id: vpn-cache
+        uses: actions/cache@v4
+        with:
+          path: android-project/app/src/main/jniLibs
+          key: myhelper-vpn-engine-${{ hashFiles('android-project/third_party/**') }}
+
+      - name: Build native OpenVPN 3 engine (ARM64 + ARMv7)
+        if: steps.vpn-cache.outputs.cache-hit != 'true'
+        run: |
+          chmod +x android-project/third_party/build-vpn-engine.sh
+          bash android-project/third_party/build-vpn-engine.sh \
+            "$ANDROID_HOME/ndk/27.0.12077973" \
+            "$ANDROID_HOME/cmake/3.22.1/bin/cmake" \
+            "$ANDROID_HOME/cmake/3.22.1/bin/ninja"
+
       - name: Prepare optional signing keystore
         id: signing
         env:
@@ -85,6 +101,7 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 --decode > android-project/app/release-keystore.jks
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secrets not set — building with an ephemeral debug keystore. Add persistent signing secrets so in-app APK updates install without uninstalling first."
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -96,10 +113,11 @@ jobs:
           elif [ -n "${{ github.event.inputs.release_tag }}" ]; then
             TAG="${{ github.event.inputs.release_tag }}"
           else
-            TAG="v1.0.${{ github.run_number }}"
+            TAG="v1.1.${{ github.run_number }}"
           fi
+          VC=$((100 + ${{ github.run_number }}))
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "version_code=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VC}" >> "$GITHUB_OUTPUT"
           echo "version_name=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Build Android APK

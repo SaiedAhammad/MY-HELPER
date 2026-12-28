@@ -39,6 +39,7 @@ class DownloadForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val requestedQualities = ConcurrentHashMap<String, String>()
+    private val requestedTitles = ConcurrentHashMap<String, String>()
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
@@ -64,11 +65,16 @@ class DownloadForegroundService : Service() {
             ACTION_START, ACTION_RESUME, ACTION_RETRY -> {
                 val url = intent.getStringExtra(EXTRA_URL)
                 val quality = intent.getStringExtra(EXTRA_QUALITY)
+                val customTitle = intent.getStringExtra(EXTRA_CUSTOM_TITLE)
+                val sourcePlatform = intent.getStringExtra(EXTRA_SOURCE_PLATFORM)
                 if (id != null) {
                     if (!quality.isNullOrBlank()) {
                         requestedQualities[id] = quality
                     }
-                    startForeground(NOTIFICATION_ID_BASE, buildProgressNotification("My Helper", 0, ""))
+                    if (!customTitle.isNullOrBlank()) {
+                        requestedTitles[id] = customTitle
+                    }
+                    startForeground(NOTIFICATION_ID_BASE, buildProgressNotification(customTitle ?: "My Helper", 0, ""))
                     serviceScope.launch {
                         if (action == ACTION_RETRY) {
                             getPartFile(id).delete()
@@ -85,16 +91,24 @@ class DownloadForegroundService : Service() {
                         }
                         if (url != null && db.downloadDao().findById(id) == null) {
                             val settings = settingsStore.settingsFlow.first()
-                            val guessedName = Uri.parse(url).lastPathSegment?.takeIf { it.isNotBlank() }
-                                ?: "download_${System.currentTimeMillis()}"
+                            val isThumb = quality.equals("thumbnail", ignoreCase = true)
+                            val fallbackName = if (!customTitle.isNullOrBlank()) {
+                                if (isThumb) "$customTitle - thumbnail.jpg" else customTitle
+                            } else {
+                                Uri.parse(url).lastPathSegment?.takeIf { it.isNotBlank() && it != "watch" }
+                                    ?: "${sourcePlatform ?: YtDlpEngine.detectSourcePlatform(url)}_${System.currentTimeMillis()}"
+                            }
                             db.downloadDao().upsert(
                                 DownloadEntity(
                                     id = id,
                                     url = url,
-                                    fileName = guessedName,
-                                    mimeType = "application/octet-stream",
-                                    fileType = if (FormatUtils.isUnsupportedVideoPageUrl(url)) "media"
-                                    else FormatUtils.classifyFileType("", guessedName),
+                                    fileName = fallbackName,
+                                    mimeType = if (isThumb) "image/jpeg" else "application/octet-stream",
+                                    fileType = when {
+                                        isThumb -> "image"
+                                        FormatUtils.isUnsupportedVideoPageUrl(url) -> "media"
+                                        else -> FormatUtils.classifyFileType("", fallbackName)
+                                    },
                                     status = "queued",
                                     receivedBytes = 0L,
                                     totalBytes = -1L,
@@ -170,8 +184,11 @@ class DownloadForegroundService : Service() {
             var downloaded = if (partFile.exists()) partFile.length() else 0L
 
             try {
-                // Known video/social links go straight to native yt-dlp + ffmpeg engine
-                if (FormatUtils.isUnsupportedVideoPageUrl(item.url)) {
+                // Known video/social links or explicit thumbnail/audio requests go straight to native yt-dlp + ffmpeg engine
+                if (FormatUtils.isUnsupportedVideoPageUrl(item.url) ||
+                    quality.equals("thumbnail", ignoreCase = true) ||
+                    quality.equals("audio", ignoreCase = true)
+                ) {
                     downloadWithYtDlp(item, quality, showNotifications)
                     return@launch
                 }
@@ -363,12 +380,14 @@ class DownloadForegroundService : Service() {
         }
 
         var lastNotifyMs = 0L
+        val customTitle = requestedTitles[item.id]
         val resultFile = YtDlpEngine.execute(
             context = this,
             processId = item.id,
             url = item.url,
             outputDir = outputDir,
-            quality = quality
+            quality = quality,
+            customTitle = customTitle
         ) { percent ->
             val now = System.currentTimeMillis()
             if (now - lastNotifyMs >= 450L || percent >= 100) {
@@ -376,7 +395,7 @@ class DownloadForegroundService : Service() {
                 serviceScope.launch {
                     db.downloadDao().upsert(
                         item.copy(
-                            fileType = "media",
+                            fileType = if (quality.equals("thumbnail", ignoreCase = true)) "image" else "media",
                             status = "downloading",
                             receivedBytes = percent.toLong(),
                             totalBytes = 100L,
@@ -391,6 +410,7 @@ class DownloadForegroundService : Service() {
                 }
             }
         }
+        requestedTitles.remove(item.id)
 
         val ext = resultFile.extension.lowercase()
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
@@ -615,13 +635,24 @@ class DownloadForegroundService : Service() {
         const val EXTRA_ID = "extra_id"
         const val EXTRA_URL = "extra_url"
         const val EXTRA_QUALITY = "extra_quality"
+        const val EXTRA_CUSTOM_TITLE = "extra_custom_title"
+        const val EXTRA_SOURCE_PLATFORM = "extra_source_platform"
 
-        fun enqueue(context: Context, id: String, url: String, quality: String = "best") {
+        fun enqueue(
+            context: Context,
+            id: String,
+            url: String,
+            quality: String = "best",
+            customTitle: String? = null,
+            sourcePlatform: String? = null
+        ) {
             val intent = Intent(context, DownloadForegroundService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_ID, id)
                 putExtra(EXTRA_URL, url)
                 putExtra(EXTRA_QUALITY, quality)
+                if (!customTitle.isNullOrBlank()) putExtra(EXTRA_CUSTOM_TITLE, customTitle)
+                if (!sourcePlatform.isNullOrBlank()) putExtra(EXTRA_SOURCE_PLATFORM, sourcePlatform)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

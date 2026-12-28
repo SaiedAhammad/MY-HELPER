@@ -2,13 +2,17 @@ package com.myhelper.app.feature.settings
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.webkit.CookieManager
 import android.webkit.WebStorage
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,22 +24,27 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,16 +52,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
 import androidx.core.os.LocaleListCompat
+import coil.compose.AsyncImage
 import com.myhelper.app.BuildConfig
 import com.myhelper.app.R
 import com.myhelper.app.core.data.SettingsDataStore
 import com.myhelper.app.core.data.UserSettings
+import com.myhelper.app.feature.auth.GoogleAuthManager
 import com.myhelper.app.feature.downloads.YtDlpEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -60,6 +73,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
 
 @Composable
 fun SettingsScreen(
@@ -71,19 +87,25 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showClearConfirm by remember { mutableStateOf(false) }
+
+    var signingIn by remember { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
+
     var updateStatus by remember { mutableStateOf<String?>(null) }
     var latestApkUrl by remember {
         mutableStateOf(
             if (BuildConfig.GITHUB_REPO.isNotBlank()) {
                 "https://github.com/${BuildConfig.GITHUB_REPO}/releases/latest/download/MyHelper-latest.apk"
-            } else {
-                ""
-            }
+            } else ""
         )
     }
     var checkingUpdate by remember { mutableStateOf(false) }
+    var downloadingApk by remember { mutableStateOf(false) }
+    var apkProgress by remember { mutableIntStateOf(0) }
+
     var updatingEngine by remember { mutableStateOf(false) }
     var engineStatus by remember { mutableStateOf<String?>(null) }
+
     val engineUpdatedLabel = stringResource(R.string.engine_updated)
     val engineUpdateFailedLabel = stringResource(R.string.engine_update_failed)
     val checkingLabel = stringResource(R.string.update_checking)
@@ -91,6 +113,27 @@ fun SettingsScreen(
     val updateAvailableLabel = stringResource(R.string.update_available)
     val repoMissingLabel = stringResource(R.string.update_repo_missing)
     val checkFailedLabel = stringResource(R.string.update_check_failed)
+
+    fun installDownloadedApk(apkFile: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            )
+            runCatching { context.startActivity(permIntent) }
+            Toast.makeText(context, R.string.update_allow_install_perm, Toast.LENGTH_LONG).show()
+            return
+        }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(installIntent) }
+            .onFailure {
+                Toast.makeText(context, R.string.update_install_failed, Toast.LENGTH_LONG).show()
+            }
+    }
 
     Column(
         modifier = Modifier
@@ -145,6 +188,97 @@ fun SettingsScreen(
             }
         }
 
+        // Google Account Sign-In Card
+        SectionCard(title = stringResource(R.string.account_section)) {
+            if (settings.userEmail.isNotBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        if (settings.userPhotoUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = settings.userPhotoUrl,
+                                contentDescription = settings.userName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.AccountCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = settings.userName.ifBlank { settings.userEmail },
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = settings.userEmail,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            GoogleAuthManager.signOut(context)
+                            store.clearUserAccount()
+                        }
+                    }) {
+                        Text(stringResource(R.string.sign_out))
+                    }
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.google_signin_hint),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp
+                )
+                if (authError != null) {
+                    Text(authError!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                }
+                Button(
+                    enabled = !signingIn,
+                    onClick = {
+                        signingIn = true
+                        authError = null
+                        scope.launch {
+                            val res = GoogleAuthManager.signInWithGoogle(context)
+                            signingIn = false
+                            res.onSuccess { account ->
+                                store.saveUserAccount(
+                                    uid = account.uid,
+                                    email = account.email,
+                                    name = account.displayName,
+                                    photoUrl = account.photoUrl,
+                                    refreshToken = account.refreshToken
+                                )
+                            }.onFailure { err ->
+                                authError = err.message
+                            }
+                        }
+                    }
+                ) {
+                    Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(if (signingIn) R.string.signing_in else R.string.sign_in_google))
+                }
+            }
+        }
+
         SectionCard(title = stringResource(R.string.section_general)) {
             Text(stringResource(R.string.language), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -189,9 +323,7 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf(
-                    "best" to R.string.quality_best,
-                    "8k" to R.string.quality_8k,
-                    "4k" to R.string.quality_4k,
+                    "best" to R.string.quality_auto_best,
                     "1080p" to R.string.quality_1080p,
                     "720p" to R.string.quality_720p,
                     "480p" to R.string.quality_480p,
@@ -208,7 +340,7 @@ fun SettingsScreen(
 
         SectionCard(title = stringResource(R.string.section_downloads)) {
             Text(stringResource(R.string.download_folder), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text(settings.downloadFolder, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Text("Movies/MyHelper · Pictures/MyHelper · Music/MyHelper", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -281,20 +413,29 @@ fun SettingsScreen(
 
         SectionCard(title = stringResource(R.string.section_about)) {
             Text(stringResource(R.string.app_name), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-            Text("v${BuildConfig.VERSION_NAME}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Text("v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Text(stringResource(R.string.local_only_note), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            Text(stringResource(R.string.vpn_attribution_note), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
 
             Spacer(Modifier.height(8.dp))
             Text(stringResource(R.string.github_updates_title), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(stringResource(R.string.github_updates_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            Text(stringResource(R.string.update_keystore_note), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
 
             if (updateStatus != null) {
                 Text(updateStatus!!, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
+            if (downloadingApk) {
+                LinearProgressIndicator(
+                    progress = { (apkProgress / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("${stringResource(R.string.status_downloading)} $apkProgress%", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    enabled = !checkingUpdate,
+                    enabled = !checkingUpdate && !downloadingApk,
                     onClick = {
                         val repo = BuildConfig.GITHUB_REPO.trim()
                         if (repo.isBlank()) {
@@ -351,13 +492,60 @@ fun SettingsScreen(
                 }
 
                 if (latestApkUrl.isNotBlank()) {
-                    TextButton(
+                    OutlinedButton(
+                        enabled = !downloadingApk,
                         onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(latestApkUrl))
-                            context.startActivity(intent)
+                            downloadingApk = true
+                            apkProgress = 0
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val client = OkHttpClient.Builder()
+                                            .connectTimeout(20, TimeUnit.SECONDS)
+                                            .readTimeout(60, TimeUnit.SECONDS)
+                                            .followRedirects(true)
+                                            .build()
+                                        val req = Request.Builder().url(latestApkUrl).build()
+                                        val apkFile = File(context.cacheDir, "updates/MyHelper-update.apk").apply {
+                                            parentFile?.mkdirs()
+                                        }
+                                        client.newCall(req).execute().use { resp ->
+                                            if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                                            val body = resp.body ?: error("Empty APK")
+                                            val contentType = body.contentType()?.toString().orEmpty()
+                                            if (contentType.contains("text/html")) error("Sign in to GitHub in browser to download from a private repo.")
+                                            val total = body.contentLength()
+                                            var received = 0L
+                                            body.byteStream().use { input ->
+                                                FileOutputStream(apkFile).use { out ->
+                                                    val buf = ByteArray(16 * 1024)
+                                                    while (true) {
+                                                        val read = input.read(buf)
+                                                        if (read == -1) break
+                                                        out.write(buf, 0, read)
+                                                        received += read
+                                                        if (total > 0L) {
+                                                            apkProgress = ((received * 100L) / total).toInt().coerceIn(0, 100)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        apkFile
+                                    }
+                                }
+                                downloadingApk = false
+                                res.onSuccess { file ->
+                                    installDownloadedApk(file)
+                                }.onFailure {
+                                    // Private repo fallback: open direct release link in browser
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(latestApkUrl))) }
+                                    Toast.makeText(context, it.message ?: "Opening browser download…", Toast.LENGTH_LONG).show()
+                                }
+                            }
                         }
                     ) {
-                        Text(stringResource(R.string.download_latest_apk), fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.install_update_btn), fontWeight = FontWeight.Bold)
                     }
                 }
             }
