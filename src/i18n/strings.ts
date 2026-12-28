@@ -58,11 +58,6 @@ export interface StringResources {
   vpnSubtitle: string;
   vpnWebHint: string;
   vpnMoreTools: string;
-  qualityThumbnail: string;
-  vpnTitle: string;
-  vpnSubtitle: string;
-  vpnWebHint: string;
-  vpnMoreTools: string;
   videoEngineNote: string;
   imageResizeNote: string;
 
@@ -224,7 +219,6 @@ export function getQualityLabel(strings: StringResources, q: DownloadQuality): s
     case '480p': return strings.quality480p;
     case 'audio': return strings.qualityAudio;
     case 'thumbnail': return strings.qualityThumbnail;
-    case 'thumbnail': return strings.qualityThumbnail;
     default: return strings.qualityBest;
   }
 }
@@ -281,11 +275,6 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     quality720p: '720p',
     quality480p: '480p',
     qualityAudio: 'Audio',
-    qualityThumbnail: 'Thumbnail',
-    vpnTitle: 'My Helper VPN',
-    vpnSubtitle: '20+ live free public servers (.ovpn)',
-    vpnWebHint: 'Download any .ovpn profile here, or connect directly inside the Android APK.',
-    vpnMoreTools: 'More VPN Tools',
     qualityThumbnail: 'Thumbnail',
     vpnTitle: 'My Helper VPN',
     vpnSubtitle: '20+ live free public servers (.ovpn)',
@@ -489,11 +478,6 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     quality720p: '720p',
     quality480p: '480p',
     qualityAudio: 'অডিও',
-    qualityThumbnail: 'থাম্বনেইল',
-    vpnTitle: 'My Helper VPN',
-    vpnSubtitle: '২০+ ফ্রি পাবলিক সার্ভার (.ovpn)',
-    vpnWebHint: 'এখান থেকে যেকোনো .ovpn ফাইল নামান, অথবা Android APK-এর ভেতরে সরাসরি কানেক্ট করুন।',
-    vpnMoreTools: 'আরও VPN ফিচার',
     qualityThumbnail: 'থাম্বনেইল',
     vpnTitle: 'My Helper VPN',
     vpnSubtitle: '২০+ ফ্রি পাবলিক সার্ভার (.ovpn)',

@@ -235,39 +235,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       )}
 
-      {videoInfo && (
-        <div className="mt-3 rounded-2xl app-card border p-3 flex items-center gap-3 soft-3d-card">
-          {videoInfo.thumbnailUrl && (
-            <img
-              src={videoInfo.thumbnailUrl}
-              alt={videoInfo.title}
-              className="w-24 h-14 rounded-xl object-cover shrink-0 border border-[var(--app-border)]"
-            />
-          )}
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-bold app-accent-text">{videoInfo.sourcePlatform}</p>
-            <p className="text-xs sm:text-sm font-bold line-clamp-2">{videoInfo.title}</p>
-            {videoInfo.thumbnailUrl && (
-              <button
-                type="button"
-                onClick={() => {
-                  const link = document.createElement('a');
-                  link.href = `/api/download-proxy?url=${encodeURIComponent(videoInfo.thumbnailUrl)}`;
-                  link.download = `${videoInfo.title.slice(0, 60)} - thumbnail.jpg`;
-                  document.body.appendChild(link);
-                  link.click();
-                  link.remove();
-                }}
-                className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold app-accent-text cursor-pointer"
-              >
-                <ImageIcon className="w-3.5 h-3.5" />
-                <span>{strings.qualityThumbnail}</span>
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* Quality Version Selector (Original / 8K / 4K / 1080p / 720p / 480p / Audio) */}
       <div className="mt-4">
         <div className="flex items-center justify-between px-1 mb-2">
