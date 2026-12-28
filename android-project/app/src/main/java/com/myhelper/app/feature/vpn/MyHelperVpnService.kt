@@ -24,8 +24,10 @@ import kotlinx.coroutines.launch
 
 class MyHelperVpnService : VpnService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
     private var engineHandle: Long = 0L
-    private var engineThread: Thread? = null
+    @Volatile
+    private var disconnectRequested: Boolean = false
     private var statsJob: Job? = null
     private var sessionStartMs: Long = 0L
     private var sessionStartRx: Long = 0L
@@ -69,6 +71,7 @@ class MyHelperVpnService : VpnService() {
 
     private fun connectInternal(name: String, countryCode: String, ip: String, rawOvpn: String) {
         stopEngineOnly()
+        disconnectRequested = false
         vpnPrefs.syncTunnelPolicy()
 
         if (!OpenVpn3Native.ensureLoaded()) {
@@ -115,20 +118,23 @@ class MyHelperVpnService : VpnService() {
         }
 
         engineHandle = handle
-        engineThread = Thread {
+        Thread({
             val rc = runCatching { OpenVpn3Native.nativeStart(handle) }.getOrDefault(-1)
-            if (rc != 0 && _state.value.status != VpnStatus.DISCONNECTED) {
-                _state.value = _state.value.copy(
-                    status = VpnStatus.ERROR,
-                    errorMessage = "Could not connect to this server. Try another server."
-                )
-            }
-            if (engineHandle == handle) {
+            if (rc != 0) {
+                if (engineHandle == handle) {
+                    engineHandle = 0L
+                }
                 runCatching { OpenVpn3Native.nativeDestroy(handle) }
-                engineHandle = 0L
+                if (!disconnectRequested && _state.value.status != VpnStatus.DISCONNECTED) {
+                    _state.value = _state.value.copy(
+                        status = VpnStatus.ERROR,
+                        errorMessage = "Could not connect to this server. Try another server."
+                    )
+                }
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
             }
-        }.apply {
-            name = "MyHelperVpnEngine"
+        }, "MyHelperVpnEngine").apply {
             isDaemon = true
             start()
         }
@@ -159,7 +165,16 @@ class MyHelperVpnService : VpnService() {
             }
             eventName == "DISCONNECTED" -> {
                 recordCurrentSession()
-                _state.value = VpnRuntimeState(status = VpnStatus.DISCONNECTED)
+                val staleHandle = engineHandle
+                if (staleHandle != 0L) {
+                    engineHandle = 0L
+                    serviceScope.launch {
+                        runCatching { OpenVpn3Native.nativeDestroy(staleHandle) }
+                    }
+                }
+                if (disconnectRequested || _state.value.status != VpnStatus.ERROR) {
+                    _state.value = VpnRuntimeState(status = VpnStatus.DISCONNECTED)
+                }
                 statsJob?.cancel()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -230,6 +245,7 @@ class MyHelperVpnService : VpnService() {
     }
 
     private fun disconnectInternal() {
+        disconnectRequested = true
         recordCurrentSession()
         stopEngineOnly()
         statsJob?.cancel()
@@ -240,10 +256,16 @@ class MyHelperVpnService : VpnService() {
 
     private fun stopEngineOnly() {
         val h = engineHandle
+        engineHandle = 0L
         if (h != 0L) {
-            runCatching { OpenVpn3Native.nativeStop(h) }
+            Thread({
+                runCatching { OpenVpn3Native.nativeStop(h) }
+                runCatching { OpenVpn3Native.nativeDestroy(h) }
+            }, "MyHelperVpnStop").apply {
+                isDaemon = true
+                start()
+            }
         }
-        engineThread = null
     }
 
     override fun onRevoke() {

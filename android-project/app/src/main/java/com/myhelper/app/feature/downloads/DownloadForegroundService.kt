@@ -1,10 +1,13 @@
 package com.myhelper.app.feature.downloads
 
+import android.Manifest
+import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -14,6 +17,7 @@ import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.myhelper.app.MainActivity
 import com.myhelper.app.MyHelperApplication
 import com.myhelper.app.R
@@ -294,11 +298,10 @@ class DownloadForegroundService : Service() {
                                     )
                                     if (showNotifications) {
                                         val pct = if (total > 0) ((downloaded * 100L) / total).toInt() else -1
-                                        NotificationManagerCompat.from(this@DownloadForegroundService)
-                                            .notify(
-                                                item.id.hashCode(),
-                                                buildProgressNotification(fileName, pct, FormatUtils.formatSpeed(speed))
-                                            )
+                                        safePostNotification(
+                                            item.id.hashCode(),
+                                            buildProgressNotification(fileName, pct, FormatUtils.formatSpeed(speed))
+                                        )
                                     }
                                 }
                             }
@@ -329,8 +332,7 @@ class DownloadForegroundService : Service() {
                     )
 
                     if (showNotifications) {
-                        NotificationManagerCompat.from(this@DownloadForegroundService)
-                            .notify(item.id.hashCode(), buildCompletedNotification(fileName))
+                        safePostNotification(item.id.hashCode(), buildCompletedNotification(fileName))
                     }
                 }
 
@@ -375,8 +377,7 @@ class DownloadForegroundService : Service() {
             )
         )
         if (showNotifications) {
-            NotificationManagerCompat.from(this)
-                .notify(item.id.hashCode(), buildProgressNotification(item.fileName, 0, getString(R.string.status_downloading)))
+            safePostNotification(item.id.hashCode(), buildProgressNotification(item.fileName, 0, getString(R.string.status_downloading)))
         }
 
         var lastNotifyMs = 0L
@@ -405,8 +406,7 @@ class DownloadForegroundService : Service() {
                     )
                 }
                 if (showNotifications) {
-                    NotificationManagerCompat.from(this)
-                        .notify(item.id.hashCode(), buildProgressNotification(item.fileName, percent, "$percent%"))
+                    safePostNotification(item.id.hashCode(), buildProgressNotification(item.fileName, percent, "$percent%"))
                 }
             }
         }
@@ -450,8 +450,7 @@ class DownloadForegroundService : Service() {
         )
 
         if (showNotifications) {
-            NotificationManagerCompat.from(this)
-                .notify(item.id.hashCode(), buildCompletedNotification(fileName))
+            safePostNotification(item.id.hashCode(), buildCompletedNotification(fileName))
         }
     }
 
@@ -619,6 +618,15 @@ class DownloadForegroundService : Service() {
                 )
             )
             .build()
+
+    private fun safePostNotification(id: Int, notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        runCatching { NotificationManagerCompat.from(this).notify(id, notification) }
+    }
 
     override fun onDestroy() {
         super.onDestroy()
