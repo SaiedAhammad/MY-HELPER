@@ -123,6 +123,63 @@ export interface StringResources {
   aiOpenedNotice: string;
   aiLogoutNotice: string;
   aiInAppBlockedNote: string;
+  aiShortcutsTab: string;
+  aiBuiltInToolsHeading: string;
+  aiLiveTranslateTitle: string;
+  aiLiveTranslateDesc: string;
+  aiAnalyzeDocsTitle: string;
+  aiAnalyzeDocsDesc: string;
+  aiTranscribeTitle: string;
+  aiTranscribeDesc: string;
+  aiLiveStatusActive: string;
+  aiLiveStatusConnecting: string;
+  aiLiveStatusReady: string;
+  aiTargetLanguageLabel: string;
+  aiVoiceLabel: string;
+  aiVoiceMirrorDefault: string;
+  aiStartTranslateBtn: string;
+  aiStopLiveBtn: string;
+  aiSpokenInputLabel: string;
+  aiTranslatedOutputLabel: string;
+  aiLivePlaceholderInput: string;
+  aiLivePlaceholderOutput: string;
+  aiCopiedNotice: string;
+  aiCopyBtn: string;
+  aiToolConnectionError: string;
+  aiMicPermissionError: string;
+  aiDocDropPrompt: string;
+  aiDocClickReplace: string;
+  aiDocFormatsHint: string;
+  aiDocUnsupportedFile: string;
+  aiDocSelectFirst: string;
+  aiDocSummarizeBtn: string;
+  aiDocExtractBtn: string;
+  aiDocQaBtn: string;
+  aiDocAnalyzing: string;
+  aiDocSummaryTitle: string;
+  aiDocKeyMetrics: string;
+  aiDocExtractedRecords: string;
+  aiDocActionItems: string;
+  aiDocEntities: string;
+  aiDocSampleQ1: string;
+  aiDocSampleQ2: string;
+  aiDocSampleQ3: string;
+  aiDocAskPlaceholder: string;
+  aiAskBtn: string;
+  aiTranscribeLiveTab: string;
+  aiTranscribeFileTab: string;
+  aiSpokenLanguageLabel: string;
+  aiStartTranscribeBtn: string;
+  aiUploadAudioBtn: string;
+  aiRecordClipBtn: string;
+  aiStopRecordBtn: string;
+  aiTranscribeBtn: string;
+  aiTranscribing: string;
+  aiLanguageHintPlaceholder: string;
+  aiTimestampsOption: string;
+  aiTranscriptOutputLabel: string;
+  aiTranscriptLivePlaceholder: string;
+  aiTranscriptFilePlaceholder: string;
 
   // My Apps
   myAppsTitle: string;
@@ -343,6 +400,63 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     aiOpenedNotice: 'opened inside My Helper.',
     aiLogoutNotice: 'Sign-out page opened for',
     aiInAppBlockedNote: 'If this AI blocks web frames, use the corner menu → Open in new tab. In the native Android app, it opens directly inside WebView.',
+    aiShortcutsTab: 'AI Shortcuts',
+    aiBuiltInToolsHeading: 'Built-in AI Studio',
+    aiLiveTranslateTitle: 'Live translation',
+    aiLiveTranslateDesc: 'Real-time voice-to-voice translation across 70+ languages.',
+    aiAnalyzeDocsTitle: 'Analyze docs & files',
+    aiAnalyzeDocsDesc: 'Upload PDF, Word, Excel, or PowerPoint to summarize, extract data, and ask questions.',
+    aiTranscribeTitle: 'Transcribe audio',
+    aiTranscribeDesc: 'Live microphone speech-to-text or upload/record audio files.',
+    aiLiveStatusActive: 'Live',
+    aiLiveStatusConnecting: 'Connecting...',
+    aiLiveStatusReady: 'Ready',
+    aiTargetLanguageLabel: 'Translate into',
+    aiVoiceLabel: 'Output voice',
+    aiVoiceMirrorDefault: 'Mirror speaker voice (default)',
+    aiStartTranslateBtn: 'Start live translation',
+    aiStopLiveBtn: 'Stop',
+    aiSpokenInputLabel: 'Spoken audio',
+    aiTranslatedOutputLabel: 'Translated speech',
+    aiLivePlaceholderInput: 'Tap "Start live translation" and speak into your microphone...',
+    aiLivePlaceholderOutput: 'Translated text and 24kHz audio output will stream here in real time.',
+    aiCopiedNotice: 'Copied to clipboard.',
+    aiCopyBtn: 'Copy',
+    aiToolConnectionError: 'Connection to the live Gemini session was interrupted.',
+    aiMicPermissionError: 'Microphone access is required for live audio.',
+    aiDocDropPrompt: 'Drop a file here or tap to browse',
+    aiDocClickReplace: 'Tap to choose a different file',
+    aiDocFormatsHint: 'Supports PDF (.pdf), Word (.docx), Excel (.xlsx), and PowerPoint (.pptx)',
+    aiDocUnsupportedFile: 'Unsupported file type. Please choose a .pdf, .docx, .xlsx, or .pptx file.',
+    aiDocSelectFirst: 'Please upload a PDF, Word, Excel, or PowerPoint file first.',
+    aiDocSummarizeBtn: 'Summarize key points',
+    aiDocExtractBtn: 'Extract structured data',
+    aiDocQaBtn: 'Ask questions',
+    aiDocAnalyzing: 'Analyzing document with Gemini...',
+    aiDocSummaryTitle: 'Key Summary',
+    aiDocKeyMetrics: 'Key Metrics',
+    aiDocExtractedRecords: 'Extracted Details',
+    aiDocActionItems: 'Action Items',
+    aiDocEntities: 'Mentioned Entities & Dates',
+    aiDocSampleQ1: 'What are the main takeaways?',
+    aiDocSampleQ2: 'List all key numbers, dates, and amounts.',
+    aiDocSampleQ3: 'What risks or next steps are noted?',
+    aiDocAskPlaceholder: 'Ask any question grounded in this file...',
+    aiAskBtn: 'Ask',
+    aiTranscribeLiveTab: 'Live Mic',
+    aiTranscribeFileTab: 'Upload / Record',
+    aiSpokenLanguageLabel: 'Spoken language',
+    aiStartTranscribeBtn: 'Start live transcription',
+    aiUploadAudioBtn: 'Upload audio file',
+    aiRecordClipBtn: 'Record clip',
+    aiStopRecordBtn: 'Stop recording',
+    aiTranscribeBtn: 'Transcribe',
+    aiTranscribing: 'Transcribing audio...',
+    aiLanguageHintPlaceholder: 'Optional language hint (e.g. Bengali, English)',
+    aiTimestampsOption: 'Include speaker labels & timestamps',
+    aiTranscriptOutputLabel: 'Transcript',
+    aiTranscriptLivePlaceholder: 'Tap "Start live transcription" and speak to stream live text...',
+    aiTranscriptFilePlaceholder: 'Upload an audio file (.mp3, .wav, .m4a, .webm) or record a clip to transcribe.',
 
     myAppsTitle: 'My Apps',
     addAppBtn: 'Add app',
@@ -546,6 +660,63 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     aiOpenedNotice: 'অ্যাপের ভেতরে খোলা হয়েছে।',
     aiLogoutNotice: 'লগ আউট পেজ খোলা হয়েছে:',
     aiInAppBlockedNote: 'এই সাইটটি ওয়েব ফ্রেম আটকে রাখলে উপরের কোণার মেনু থেকে নতুন ট্যাবে খুলুন। নেটিভ অ্যান্ড্রয়েড অ্যাপে এটি সরাসরি WebView-তে খুলবে।',
+    aiShortcutsTab: 'AI শর্টকাট',
+    aiBuiltInToolsHeading: 'বিল্ট-ইন AI স্টুডিও',
+    aiLiveTranslateTitle: 'লাইভ অনুবাদ',
+    aiLiveTranslateDesc: 'রিয়েল-টাইমে ৭০+ ভাষায় সরাসরি কথা বলে অনুবাদ শুনুন।',
+    aiAnalyzeDocsTitle: 'ডকুমেন্ট বিশ্লেষণ',
+    aiAnalyzeDocsDesc: 'PDF, Word, Excel বা PowerPoint থেকে সারসংক্ষেপ, ডেটা ও প্রশ্নোত্তর পান।',
+    aiTranscribeTitle: 'অডিও ট্রান্সক্রিপ্ট',
+    aiTranscribeDesc: 'লাইভ মাইক্রোফোন বা রেকর্ড/আপলোড করা অডিও থেকে টেক্সট তৈরি করুন।',
+    aiLiveStatusActive: 'লাইভ',
+    aiLiveStatusConnecting: 'সংযুক্ত হচ্ছে...',
+    aiLiveStatusReady: 'প্রস্তুত',
+    aiTargetLanguageLabel: 'অনুবাদের ভাষা',
+    aiVoiceLabel: 'কণ্ঠস্বর',
+    aiVoiceMirrorDefault: 'বক্তার কণ্ঠের মতো (ডিফল্ট)',
+    aiStartTranslateBtn: 'লাইভ অনুবাদ শুরু করুন',
+    aiStopLiveBtn: 'থামান',
+    aiSpokenInputLabel: 'বলা কথা',
+    aiTranslatedOutputLabel: 'অনূদিত কথা',
+    aiLivePlaceholderInput: 'লাইভ অনুবাদ শুরু করে মাইক্রোফোনে কথা বলুন...',
+    aiLivePlaceholderOutput: 'অনূদিত টেক্সট ও অডিও এখানে রিয়েল-টাইমে চলবে।',
+    aiCopiedNotice: 'ক্লিপবোর্ডে কপি হয়েছে।',
+    aiCopyBtn: 'কপি',
+    aiToolConnectionError: 'লাইভ Gemini সেশনের সাথে সংযোগ বিচ্ছিন্ন হয়েছে।',
+    aiMicPermissionError: 'লাইভ অডিওর জন্য মাইক্রোফোন অনুমতি প্রয়োজন।',
+    aiDocDropPrompt: 'এখানে ফাইল ছেড়ে দিন অথবা ব্রাউজ করুন',
+    aiDocClickReplace: 'অন্য ফাইল বেছে নিতে ট্যাপ করুন',
+    aiDocFormatsHint: 'PDF (.pdf), Word (.docx), Excel (.xlsx), এবং PowerPoint (.pptx) সমর্থিত',
+    aiDocUnsupportedFile: 'সমর্থিত ফাইল নয়। .pdf, .docx, .xlsx বা .pptx ফাইল বেছে নিন।',
+    aiDocSelectFirst: 'প্রথমে একটি PDF, Word, Excel বা PowerPoint ফাইল আপলোড করুন।',
+    aiDocSummarizeBtn: 'মূল সারসংক্ষেপ',
+    aiDocExtractBtn: 'স্ট্রাকচার্ড ডেটা বের করুন',
+    aiDocQaBtn: 'প্রশ্ন করুন',
+    aiDocAnalyzing: 'ডকুমেন্ট বিশ্লেষণ করা হচ্ছে...',
+    aiDocSummaryTitle: 'মূল সারসংক্ষেপ',
+    aiDocKeyMetrics: 'গুরুত্বপূর্ণ তথ্য',
+    aiDocExtractedRecords: 'সংগৃহীত বিবরণ',
+    aiDocActionItems: 'করণীয় তালিকা',
+    aiDocEntities: 'উল্লেখিত নাম ও তারিখ',
+    aiDocSampleQ1: 'মূল বিষয়বস্তু কী?',
+    aiDocSampleQ2: 'সব গুরুত্বপূর্ণ সংখ্যা, তারিখ ও পরিমাণ তালিকাভুক্ত করুন।',
+    aiDocSampleQ3: 'কী কী ঝুঁকি বা পরবর্তী ধাপ উল্লেখ আছে?',
+    aiDocAskPlaceholder: 'এই ফাইল সম্পর্কে যেকোনো প্রশ্ন করুন...',
+    aiAskBtn: 'জিজ্ঞাসা করুন',
+    aiTranscribeLiveTab: 'লাইভ মাইক',
+    aiTranscribeFileTab: 'আপলোড / রেকর্ড',
+    aiSpokenLanguageLabel: 'বলার ভাষা',
+    aiStartTranscribeBtn: 'লাইভ ট্রান্সক্রিপ্ট শুরু',
+    aiUploadAudioBtn: 'অডিও ফাইল আপলোড',
+    aiRecordClipBtn: 'ক্লিপ রেকর্ড করুন',
+    aiStopRecordBtn: 'রেকর্ড থামান',
+    aiTranscribeBtn: 'ট্রান্সক্রাইব করুন',
+    aiTranscribing: 'অডিও টেক্সটে রূপান্তর হচ্ছে...',
+    aiLanguageHintPlaceholder: 'ঐচ্ছিক ভাষার ইঙ্গিত (যেমন: বাংলা, English)',
+    aiTimestampsOption: 'স্পিকার ও টাইমস্ট্যাম্প যোগ করুন',
+    aiTranscriptOutputLabel: 'ট্রান্সক্রিপ্ট',
+    aiTranscriptLivePlaceholder: 'লাইভ ট্রান্সক্রিপ্ট শুরু করে কথা বলুন...',
+    aiTranscriptFilePlaceholder: 'অডিও ফাইল (.mp3, .wav, .m4a, .webm) আপলোড বা রেকর্ড করুন।',
 
     myAppsTitle: 'আমার অ্যাপ',
     addAppBtn: 'অ্যাপ যোগ করুন',

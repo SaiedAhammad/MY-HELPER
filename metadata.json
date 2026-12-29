@@ -1,6 +1,6 @@
 {
   "name": "My Helper",
   "description": "Personal all-purpose helper app with direct file downloads, web app launcher, Bengali & English support, and native Android Phase 1 source.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

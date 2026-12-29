@@ -954,6 +954,7 @@ export default function App() {
             onAddCustomAi={handleAddCustomAi}
             onDeleteCustomAi={handleDeleteCustomAi}
             onOpenMenu={() => setMenuOpen(true)}
+            onShowToast={showToast}
           />
         )}
 

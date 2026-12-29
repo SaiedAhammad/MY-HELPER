@@ -15,8 +15,8 @@ internal class OpenVpn3TunnelBridge(
     private val onEvent: (name: String, info: String, error: Boolean, fatal: Boolean) -> Unit,
 ) {
     private var builder: VpnService.Builder? = null
-    private var hasIpv4 = false
-    private var hasIpv6 = false
+    private var hasIpv4Addr = false
+    private var hasIpv6Addr = false
     private var hasDns = false
 
     fun tunBuilderNew(): Boolean = runCatching {
@@ -32,8 +32,8 @@ internal class OpenVpn3TunnelBridge(
             )
             applySplitTunnel(this)
         }
-        hasIpv4 = false
-        hasIpv6 = false
+        hasIpv4Addr = false
+        hasIpv6Addr = false
         hasDns = false
         true
     }.getOrDefault(false)
@@ -66,14 +66,13 @@ internal class OpenVpn3TunnelBridge(
         prefix: Int,
         @Suppress("UNUSED_PARAMETER") gateway: String,
         ipv6: Boolean,
-        net30: Boolean,
+        @Suppress("UNUSED_PARAMETER") net30: Boolean,
     ): Boolean {
-        if (net30) return false
         if (!TunConfigValidation.isValidAddress(address, prefix, ipv6)) return false
         val current = builder ?: return false
         return runCatching {
             current.addAddress(address, prefix)
-            if (ipv6) hasIpv6 = true else hasIpv4 = true
+            if (ipv6) hasIpv6Addr = true else hasIpv4Addr = true
             true
         }.getOrDefault(false)
     }
@@ -83,9 +82,9 @@ internal class OpenVpn3TunnelBridge(
     fun tunBuilderAddRoute(address: String, prefix: Int, @Suppress("UNUSED_PARAMETER") metric: Int, ipv6: Boolean): Boolean {
         if (!TunConfigValidation.isValidAddress(address, prefix, ipv6)) return false
         val current = builder ?: return false
+        if (ipv6 && !hasIpv6Addr) return true
         return runCatching {
             current.addRoute(address, prefix)
-            if (ipv6) hasIpv6 = true else hasIpv4 = true
             true
         }.getOrDefault(false)
     }
@@ -93,43 +92,53 @@ internal class OpenVpn3TunnelBridge(
     fun tunBuilderRerouteGateway(ipv4: Boolean, ipv6: Boolean, @Suppress("UNUSED_PARAMETER") flags: Int): Boolean {
         val current = builder ?: return false
         if (!ipv4 && !ipv6) return true
-        return runCatching {
-            if (ipv4) {
+        var addedAny = false
+        if (ipv4) {
+            addedAny = runCatching {
                 current.addRoute("0.0.0.0", 0)
-                hasIpv4 = true
-            }
-            if (ipv6) {
+                true
+            }.getOrDefault(false) || addedAny
+        }
+        if (ipv6 && hasIpv6Addr) {
+            addedAny = runCatching {
                 current.addRoute("::", 0)
-                hasIpv6 = true
-            }
-            true
-        }.getOrDefault(false)
+                true
+            }.getOrDefault(false) || addedAny
+        }
+        return addedAny || ipv6
     }
 
     fun tunBuilderExcludeRoute(address: String, prefix: Int, @Suppress("UNUSED_PARAMETER") metric: Int, ipv6: Boolean): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
-        if (!TunConfigValidation.isValidAddress(address, prefix, ipv6)) return false
+        // Older Android versions rely on protectSocket() for loop avoidance; don't abort tunnel setup
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        if (!TunConfigValidation.isValidAddress(address, prefix, ipv6)) return true
         val current = builder ?: return false
-        return runCatching {
+        runCatching {
             current.excludeRoute(IpPrefix(InetAddress.getByName(address), prefix))
-            true
-        }.getOrDefault(false)
+        }
+        return true
     }
 
     fun tunBuilderSetDnsOptions(servers: Array<String>, searchDomains: Array<String>): Boolean {
         val current = builder ?: return false
         val override = TunnelPolicy.dnsServers
-        // Many public VPNGate configs omit pushed DNS; default to Cloudflare if none provided
-        val effective = when {
+        // Many public VPNGate configs omit pushed DNS; default cleanly to Cloudflare/Google
+        val requested = when {
             override.isNotEmpty() -> override
             servers.isNotEmpty() -> servers.toList()
             else -> listOf("1.1.1.1", "8.8.8.8")
         }
-        val valid = effective.filter { server ->
+        var valid = requested.filter { server ->
             TunConfigValidation.isValidDnsServer(server) &&
-                if (TunConfigValidation.isIpv6(server)) hasIpv6 else hasIpv4
+                if (TunConfigValidation.isIpv6(server)) hasIpv6Addr else hasIpv4Addr
         }
-        if (valid.isEmpty()) return false
+        if (valid.isEmpty()) {
+            valid = when {
+                hasIpv4Addr -> listOf("1.1.1.1", "8.8.8.8")
+                hasIpv6Addr -> listOf("2606:4700:4700::1111", "2001:4860:4860::8888")
+                else -> return true
+            }
+        }
 
         return runCatching {
             valid.forEach { current.addDnsServer(it) }
@@ -164,23 +173,50 @@ internal class OpenVpn3TunnelBridge(
     fun tunBuilderSetAllowLocalDns(@Suppress("UNUSED_PARAMETER") allow: Boolean): Boolean = true
 
     fun tunBuilderEstablish(): Int {
-        val current = builder ?: return -1
-        if (!hasDns && hasIpv4) {
+        val current = builder ?: run {
+            onEvent("TUN_ERROR", "VPN tunnel builder is not initialized.", true, true)
+            return -1
+        }
+        if (!hasIpv4Addr && !hasIpv6Addr) {
+            onEvent("TUN_ERROR", "Server did not assign a valid IP address.", true, true)
+            return -1
+        }
+        if (!hasDns) {
             runCatching {
-                current.addDnsServer("1.1.1.1")
-                hasDns = true
+                when {
+                    hasIpv4Addr -> {
+                        current.addDnsServer("1.1.1.1")
+                        hasDns = true
+                    }
+                    hasIpv6Addr -> {
+                        current.addDnsServer("2606:4700:4700::1111")
+                        hasDns = true
+                    }
+                }
             }
         }
-        if (!hasDns) return -1
-        return runCatching {
-            val pfd = current.establish() ?: return -1
+        return try {
+            val pfd = current.establish()
+            if (pfd == null) {
+                onEvent(
+                    "TUN_ERROR",
+                    "Android did not allow creating the VPN interface. Grant VPN permission or disable other active VPNs.",
+                    true,
+                    true,
+                )
+                return -1
+            }
             try {
                 pfd.detachFd()
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
                 runCatching { pfd.close() }
+                onEvent("TUN_ERROR", t.message ?: "Failed to attach VPN tunnel descriptor.", true, true)
                 -1
             }
-        }.getOrDefault(-1)
+        } catch (t: Throwable) {
+            onEvent("TUN_ERROR", t.message ?: "Failed to establish VPN tunnel.", true, true)
+            -1
+        }
     }
 
     fun tunBuilderPersist(): Boolean = false
@@ -189,8 +225,8 @@ internal class OpenVpn3TunnelBridge(
 
     fun tunBuilderTeardown(@Suppress("UNUSED_PARAMETER") disconnect: Boolean) {
         builder = null
-        hasIpv4 = false
-        hasIpv6 = false
+        hasIpv4Addr = false
+        hasIpv6Addr = false
         hasDns = false
     }
 

@@ -138,6 +138,7 @@
     <string name="vpn_connect">Connect</string>
     <string name="vpn_connecting">Connecting…</string>
     <string name="vpn_connected">Connected</string>
+    <string name="vpn_duration_label">Connected Time</string>
     <string name="vpn_disconnected_hint">Tap Connect to protect your connection</string>
     <string name="vpn_error_generic">Connection failed. Try another server.</string>
     <string name="vpn_permission_denied">VPN permission denied.</string>

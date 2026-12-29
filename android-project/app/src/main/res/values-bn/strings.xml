@@ -138,6 +138,7 @@
     <string name="vpn_connect">কানেক্ট</string>
     <string name="vpn_connecting">কানেক্ট হচ্ছে…</string>
     <string name="vpn_connected">কানেক্টেড</string>
+    <string name="vpn_duration_label">সংযুক্ত সময়</string>
     <string name="vpn_disconnected_hint">নিরাপদ কানেকশনের জন্য কানেক্ট চাপুন</string>
     <string name="vpn_error_generic">কানেক্ট হয়নি। অন্য সার্ভার চেষ্টা করুন।</string>
     <string name="vpn_permission_denied">VPN অনুমতি দেওয়া হয়নি।</string>

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import java.util.Locale
 import kotlin.math.ln
 import kotlin.math.pow
 
@@ -43,6 +44,14 @@ object FormatUtils {
     }
 
     fun formatSpeed(bps: Long): String = "${formatBytes(bps)}/s"
+
+    fun formatDuration(totalSeconds: Long): String {
+        val sec = totalSeconds.coerceAtLeast(0L)
+        val hours = sec / 3600L
+        val minutes = (sec % 3600L) / 60L
+        val seconds = sec % 60L
+        return String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+    }
 
     fun classifyFileType(mimeType: String, fileName: String): String {
         val m = mimeType.lowercase()

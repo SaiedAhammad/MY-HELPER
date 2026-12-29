@@ -33,6 +33,9 @@ internal object OpenVpnProfileCompat {
             val dir = directives[index]
             when {
                 dir == TLS_CIPHERSUITES -> Unit
+                dir == "resolv-retry" && line.trim().lowercase().endsWith("infinite") -> {
+                    kept.add("resolv-retry 3$lineEnding")
+                }
                 dir == TLS_CIPHER && suites.isNotEmpty() && !mergedIntoExisting -> {
                     mergedIntoExisting = true
                     val existing = line.trim().substringAfter(' ', "").trim()

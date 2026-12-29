@@ -399,6 +399,11 @@ class AndroidOpenVpnClient final : public OpenVPNClient
             return;
         }
         env_->CallVoidMethod(bridge_, m_event, name, info, boolToJni(ev.error), boolToJni(ev.fatal));
+        if (env_->ExceptionCheck())
+        {
+            env_->ExceptionDescribe();
+            env_->ExceptionClear();
+        }
         deleteLocal(name);
         deleteLocal(info);
     }
@@ -679,6 +684,13 @@ void runConnect(std::shared_ptr<EngineHandle> handle)
         openvpn::ClientAPI::Config config;
         config.content = std::move(handle->profile);
         handle->profile.clear();
+        config.connTimeout = 18;
+        config.googleDnsFallback = true;
+        config.tlsCertProfileOverride = "legacy-default";
+        config.enableLegacyAlgorithms = true;
+        config.enableNonPreferredDCAlgorithms = true;
+        config.compressionMode = "asym";
+        config.allowUnusedAddrFamilies = "yes";
 
         if (handle->cancel_requested.load())
         {
@@ -689,7 +701,8 @@ void runConnect(std::shared_ptr<EngineHandle> handle)
             const auto eval = client.eval_config(config);
             if (eval.error)
             {
-                sendEvent(env, handle->bridge, "CONFIG_ERROR", "configuration rejected", true, true);
+                const std::string msg = eval.message.empty() ? std::string("configuration rejected") : redact(eval.message);
+                sendEvent(env, handle->bridge, "CONFIG_ERROR", msg.c_str(), true, true);
             }
             else if (handle->cancel_requested.load())
             {
@@ -699,7 +712,10 @@ void runConnect(std::shared_ptr<EngineHandle> handle)
             {
                 const auto status = client.connect();
                 if (status.error)
-                    sendEvent(env, handle->bridge, "CONNECT_ERROR", "connection failed", true, true);
+                {
+                    const std::string msg = status.message.empty() ? std::string("connection failed") : redact(status.message);
+                    sendEvent(env, handle->bridge, "CONNECT_ERROR", msg.c_str(), true, true);
+                }
             }
         }
 
@@ -784,6 +800,7 @@ void nativeStop(JNIEnv*, jobject, jlong id)
     auto handle = findHandle(id);
     if (handle == nullptr)
         return;
+    handle->cancel_requested.store(true);
     std::lock_guard<std::mutex> lock(handle->client_mutex);
     if (handle->client != nullptr)
         handle->client->stop();

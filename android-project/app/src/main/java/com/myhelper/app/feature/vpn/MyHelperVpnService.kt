@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Process
 import androidx.core.app.NotificationCompat
 import com.myhelper.app.MainActivity
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,14 +25,20 @@ import kotlinx.coroutines.launch
 
 class MyHelperVpnService : VpnService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val attemptSeq = AtomicLong(0L)
+    @Volatile
+    private var activeAttemptId: Long = 0L
     @Volatile
     private var engineHandle: Long = 0L
     @Volatile
     private var disconnectRequested: Boolean = false
+    @Volatile
+    private var hasConnectedInAttempt: Boolean = false
+    @Volatile
+    private var lastErrorReason: String? = null
+    private var timeoutJob: Job? = null
     private var statsJob: Job? = null
     private var sessionStartMs: Long = 0L
-    private var sessionStartRx: Long = 0L
-    private var sessionStartTx: Long = 0L
     private var activeServerName: String = ""
     private var activeCountryCode: String = "UN"
     private lateinit var vpnPrefs: VpnPreferences
@@ -55,10 +62,17 @@ class MyHelperVpnService : VpnService() {
                 val serverIp = intent.getStringExtra(EXTRA_SERVER_IP).orEmpty()
                 val ovpn = intent.getStringExtra(EXTRA_OVPN_CONFIG).orEmpty()
                 if (ovpn.isBlank()) {
+                    timeoutJob?.cancel()
+                    statsJob?.cancel()
+                    stopEngineOnly()
                     _state.value = VpnRuntimeState(
                         status = VpnStatus.ERROR,
+                        activeServerName = serverName,
+                        activeCountryCode = countryCode,
+                        activeIp = serverIp,
                         errorMessage = "Empty VPN configuration."
                     )
+                    stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -70,14 +84,23 @@ class MyHelperVpnService : VpnService() {
     }
 
     private fun connectInternal(name: String, countryCode: String, ip: String, rawOvpn: String) {
+        val attemptId = attemptSeq.incrementAndGet()
+        activeAttemptId = attemptId
+        timeoutJob?.cancel()
+        statsJob?.cancel()
         stopEngineOnly()
         disconnectRequested = false
+        hasConnectedInAttempt = false
+        lastErrorReason = null
         vpnPrefs.syncTunnelPolicy()
 
         if (!OpenVpn3Native.ensureLoaded()) {
             _state.value = VpnRuntimeState(
                 status = VpnStatus.ERROR,
-                errorMessage = "OpenVPN native engine is not packaged in this build yet. Rebuild via GitHub Actions to enable live tunneling."
+                activeServerName = name,
+                activeCountryCode = countryCode,
+                activeIp = ip,
+                errorMessage = "OpenVPN native engine is not packaged in this build."
             )
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -86,21 +109,19 @@ class MyHelperVpnService : VpnService() {
 
         activeServerName = name
         activeCountryCode = countryCode
-        sessionStartMs = System.currentTimeMillis()
-        sessionStartRx = TrafficStats.getUidRxBytes(Process.myUid()).coerceAtLeast(0L)
-        sessionStartTx = TrafficStats.getUidTxBytes(Process.myUid()).coerceAtLeast(0L)
+        sessionStartMs = 0L
 
         _state.value = VpnRuntimeState(
             status = VpnStatus.CONNECTING,
             activeServerName = name,
             activeCountryCode = countryCode,
             activeIp = ip,
-            statusMessage = "Connecting…"
+            statusMessage = "Initializing tunnel…"
         )
 
         val normalized = OpenVpnProfileCompat.normalize(rawOvpn)
         val bridge = OpenVpn3TunnelBridge(this) { eventName, info, error, fatal ->
-            handleEngineEvent(eventName, info, error, fatal, name, countryCode, ip)
+            handleEngineEvent(attemptId, eventName, info, error, fatal, name, countryCode, ip)
         }
 
         val handle = runCatching {
@@ -110,6 +131,9 @@ class MyHelperVpnService : VpnService() {
         if (handle == 0L) {
             _state.value = VpnRuntimeState(
                 status = VpnStatus.ERROR,
+                activeServerName = name,
+                activeCountryCode = countryCode,
+                activeIp = ip,
                 errorMessage = "Failed to initialize OpenVPN profile."
             )
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -118,21 +142,32 @@ class MyHelperVpnService : VpnService() {
         }
 
         engineHandle = handle
+        timeoutJob = serviceScope.launch {
+            delay(CONNECT_TIMEOUT_MS)
+            if (attemptId != activeAttemptId || disconnectRequested || hasConnectedInAttempt) return@launch
+            if (_state.value.status == VpnStatus.CONNECTING) {
+                val reason = lastErrorReason
+                    ?: "Connection timed out — server did not respond. Try another server or tap Fastest."
+                failAttempt(attemptId, reason, name, countryCode, ip)
+            }
+        }
+
         Thread({
             val rc = runCatching { OpenVpn3Native.nativeStart(handle) }.getOrDefault(-1)
-            if (rc != 0) {
+            if (rc != 0 && attemptId == activeAttemptId) {
                 if (engineHandle == handle) {
                     engineHandle = 0L
                 }
                 runCatching { OpenVpn3Native.nativeDestroy(handle) }
-                if (!disconnectRequested && _state.value.status != VpnStatus.DISCONNECTED) {
-                    _state.value = _state.value.copy(
-                        status = VpnStatus.ERROR,
-                        errorMessage = "Could not connect to this server. Try another server."
+                if (!disconnectRequested && _state.value.status == VpnStatus.CONNECTING) {
+                    failAttempt(
+                        attemptId,
+                        lastErrorReason ?: "Could not start OpenVPN engine (code $rc). Try another server.",
+                        name,
+                        countryCode,
+                        ip
                     )
                 }
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
             }
         }, "MyHelperVpnEngine").apply {
             isDaemon = true
@@ -141,6 +176,7 @@ class MyHelperVpnService : VpnService() {
     }
 
     private fun handleEngineEvent(
+        attemptId: Long,
         eventName: String,
         info: String,
         error: Boolean,
@@ -149,8 +185,13 @@ class MyHelperVpnService : VpnService() {
         countryCode: String,
         ip: String
     ) {
+        if (attemptId != activeAttemptId) return
+
         when {
             eventName == "CONNECTED" -> {
+                timeoutJob?.cancel()
+                hasConnectedInAttempt = true
+                lastErrorReason = null
                 sessionStartMs = System.currentTimeMillis()
                 _state.value = VpnRuntimeState(
                     status = VpnStatus.CONNECTED,
@@ -164,7 +205,11 @@ class MyHelperVpnService : VpnService() {
                 startTrafficMonitor()
             }
             eventName == "DISCONNECTED" -> {
-                recordCurrentSession()
+                timeoutJob?.cancel()
+                statsJob?.cancel()
+                if (hasConnectedInAttempt) {
+                    recordCurrentSession()
+                }
                 val staleHandle = engineHandle
                 if (staleHandle != 0L) {
                     engineHandle = 0L
@@ -172,32 +217,107 @@ class MyHelperVpnService : VpnService() {
                         runCatching { OpenVpn3Native.nativeDestroy(staleHandle) }
                     }
                 }
-                if (disconnectRequested || _state.value.status != VpnStatus.ERROR) {
+                if (disconnectRequested) {
                     _state.value = VpnRuntimeState(status = VpnStatus.DISCONNECTED)
+                } else if (_state.value.status != VpnStatus.ERROR) {
+                    val reason = lastErrorReason ?: if (hasConnectedInAttempt) {
+                        "VPN connection was closed by the server."
+                    } else {
+                        "Could not connect to $serverName. Try another server or tap Fastest."
+                    }
+                    _state.value = VpnRuntimeState(
+                        status = VpnStatus.ERROR,
+                        activeServerName = serverName,
+                        activeCountryCode = countryCode,
+                        activeIp = ip,
+                        errorMessage = reason
+                    )
                 }
-                statsJob?.cancel()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
-            error || fatal -> {
-                val msg = info.take(140).ifBlank { "Server connection failed ($eventName)." }
-                _state.value = _state.value.copy(
-                    status = VpnStatus.ERROR,
-                    errorMessage = msg
-                )
+            fatal || eventName in FATAL_ERROR_EVENTS -> {
+                val msg = formatVpnError(eventName, info, lastErrorReason)
+                failAttempt(attemptId, msg, serverName, countryCode, ip)
+            }
+            error -> {
+                lastErrorReason = formatVpnError(eventName, info, lastErrorReason)
+                if (_state.value.status == VpnStatus.CONNECTING) {
+                    _state.value = _state.value.copy(statusMessage = "Retrying connection…")
+                }
             }
             else -> {
                 val pretty = when (eventName) {
                     "RESOLVE" -> "Resolving server…"
                     "WAIT", "WAIT_PROXY" -> "Waiting for server…"
-                    "CONNECTING" -> "Connecting…"
+                    "CONNECTING" -> "Handshaking with server…"
                     "GET_CONFIG" -> "Loading tunnel config…"
-                    "ASSIGN_IP" -> "Assigning IP address…"
-                    "RECONNECTING" -> "Reconnecting…"
+                    "ASSIGN_IP", "ADD_ROUTES" -> "Configuring VPN tunnel…"
+                    "AUTH" -> "Authenticating…"
+                    "RECONNECTING" -> "Retrying connection…"
+                    "PAUSE" -> "Connection paused…"
+                    "RESUME" -> "Resuming…"
                     else -> eventName
                 }
-                _state.value = _state.value.copy(statusMessage = pretty)
+                if (_state.value.status == VpnStatus.CONNECTING) {
+                    _state.value = _state.value.copy(statusMessage = pretty)
+                    updateNotification("$pretty · $serverName", false)
+                }
             }
+        }
+    }
+
+    private fun failAttempt(
+        attemptId: Long,
+        message: String,
+        serverName: String,
+        countryCode: String,
+        ip: String
+    ) {
+        if (attemptId != activeAttemptId) return
+        timeoutJob?.cancel()
+        statsJob?.cancel()
+        if (hasConnectedInAttempt) {
+            recordCurrentSession()
+        }
+        _state.value = VpnRuntimeState(
+            status = VpnStatus.ERROR,
+            activeServerName = serverName,
+            activeCountryCode = countryCode,
+            activeIp = ip,
+            errorMessage = message
+        )
+        stopEngineOnly()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun formatVpnError(eventName: String, info: String, fallback: String?): String {
+        val detail = info.trim().take(120)
+        val suffix = if (detail.isNotEmpty()) " ($detail)" else ""
+        return when (eventName) {
+            "CONNECTION_TIMEOUT", "HANDSHAKE_TIMEOUT" ->
+                "Connection timed out — server did not respond. Try another server or tap Fastest."
+            "TUN_ERROR" ->
+                detail.ifBlank { "Failed to create Android VPN tunnel." }
+            "TUN_SETUP_FAILED", "TUN_IFACE_CREATE", "TUN_IFACE_DISABLED" ->
+                "Could not set up the Android VPN interface$suffix."
+            "CERT_VERIFY_FAIL" ->
+                "Server certificate verification failed$suffix."
+            "TLS_VERSION_MIN" ->
+                "Server uses an unsupported TLS version$suffix."
+            "AUTH_FAILED" ->
+                "Authentication failed for this VPN server."
+            "CONFIG_ERROR" ->
+                "Unsupported or invalid VPN profile$suffix."
+            "CONNECT_ERROR" ->
+                detail.ifBlank { fallback ?: "Could not connect to server." }
+            "TRANSPORT_ERROR" ->
+                "Server unreachable or blocked on this network$suffix."
+            "RESOLVE_ERROR", "DNS_LOOKUP_FAILED" ->
+                "Could not resolve server address$suffix."
+            else ->
+                detail.ifBlank { fallback ?: "Connection failed ($eventName). Try another server." }
         }
     }
 
@@ -246,9 +366,13 @@ class MyHelperVpnService : VpnService() {
 
     private fun disconnectInternal() {
         disconnectRequested = true
-        recordCurrentSession()
-        stopEngineOnly()
+        activeAttemptId = attemptSeq.incrementAndGet()
+        timeoutJob?.cancel()
         statsJob?.cancel()
+        if (hasConnectedInAttempt) {
+            recordCurrentSession()
+        }
+        stopEngineOnly()
         _state.value = VpnRuntimeState(status = VpnStatus.DISCONNECTED)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -274,8 +398,9 @@ class MyHelperVpnService : VpnService() {
     }
 
     override fun onDestroy() {
-        stopEngineOnly()
+        timeoutJob?.cancel()
         statsJob?.cancel()
+        stopEngineOnly()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -293,8 +418,10 @@ class MyHelperVpnService : VpnService() {
     }
 
     private fun updateNotification(text: String, connected: Boolean) {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, buildNotification(text, connected))
+        runCatching {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.notify(NOTIFICATION_ID, buildNotification(text, connected))
+        }
     }
 
     private fun buildNotification(text: String, connected: Boolean) =
@@ -333,6 +460,24 @@ class MyHelperVpnService : VpnService() {
     companion object {
         private const val CHANNEL_ID = "myhelper_vpn_channel"
         private const val NOTIFICATION_ID = 3001
+        private const val CONNECT_TIMEOUT_MS = 25_000L
+        private val FATAL_ERROR_EVENTS = setOf(
+            "CONNECTION_TIMEOUT",
+            "HANDSHAKE_TIMEOUT",
+            "CERT_VERIFY_FAIL",
+            "TLS_VERSION_MIN",
+            "AUTH_FAILED",
+            "CONFIG_ERROR",
+            "CONNECT_ERROR",
+            "TUN_SETUP_FAILED",
+            "TUN_IFACE_CREATE",
+            "TUN_IFACE_DISABLED",
+            "TUN_ERROR",
+            "CLIENT_HALT",
+            "CLIENT_RESTART",
+            "UNSUPPORTED_FEATURE",
+            "CRYPTO_ERROR"
+        )
         const val ACTION_CONNECT = "com.myhelper.app.vpn.CONNECT"
         const val ACTION_DISCONNECT = "com.myhelper.app.vpn.DISCONNECT"
         const val EXTRA_SERVER_NAME = "extra_server_name"

@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -82,13 +83,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.myhelper.app.R
 import com.myhelper.app.core.util.FormatUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -216,6 +220,18 @@ fun VpnScreen(
     val isConnected = runtime.status == VpnStatus.CONNECTED
     val isConnecting = runtime.status == VpnStatus.CONNECTING
 
+    var elapsedSeconds by remember { mutableStateOf(0L) }
+    LaunchedEffect(isConnected, runtime.connectedAtMs) {
+        if (isConnected && runtime.connectedAtMs > 0L) {
+            while (true) {
+                elapsedSeconds = ((System.currentTimeMillis() - runtime.connectedAtMs) / 1000L).coerceAtLeast(0L)
+                delay(1000L)
+            }
+        } else {
+            elapsedSeconds = 0L
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -313,18 +329,79 @@ fun VpnScreen(
             }
         }
 
-        // Live Status + Speed
-        Text(
-            text = when (runtime.status) {
-                VpnStatus.CONNECTED -> "↓ ${FormatUtils.formatSpeed(runtime.rxBps)}   ·   ↑ ${FormatUtils.formatSpeed(runtime.txBps)}"
-                VpnStatus.CONNECTING -> runtime.statusMessage.ifBlank { stringResource(R.string.vpn_connecting) }
-                VpnStatus.ERROR -> runtime.errorMessage ?: stringResource(R.string.vpn_error_generic)
-                VpnStatus.DISCONNECTED -> stringResource(R.string.vpn_disconnected_hint)
-            },
-            color = if (runtime.status == VpnStatus.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold
-        )
+        // Live Connection Duration Timer
+        AnimatedVisibility(
+            visible = isConnected && runtime.connectedAtMs > 0L,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF10B981).copy(alpha = 0.12f))
+                    .border(1.dp, Color(0xFF10B981).copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Timer,
+                    contentDescription = stringResource(R.string.vpn_duration_label),
+                    tint = Color(0xFF10B981),
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = stringResource(R.string.vpn_duration_label),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = FormatUtils.formatDuration(elapsedSeconds),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFF10B981),
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
+        }
+
+        // Live Status + Speed + Error Banner
+        if (runtime.status == VpnStatus.ERROR) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.10f))
+                    .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = runtime.errorMessage ?: stringResource(R.string.vpn_error_generic),
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            Text(
+                text = when (runtime.status) {
+                    VpnStatus.CONNECTED -> "↓ ${FormatUtils.formatSpeed(runtime.rxBps)}   ·   ↑ ${FormatUtils.formatSpeed(runtime.txBps)}"
+                    VpnStatus.CONNECTING -> {
+                        val step = runtime.statusMessage.ifBlank { stringResource(R.string.vpn_connecting) }
+                        "$step · Tap circle to cancel"
+                    }
+                    VpnStatus.DISCONNECTED -> stringResource(R.string.vpn_disconnected_hint)
+                    VpnStatus.ERROR -> ""
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+        }
 
         // Selected Server Card + Server Picker
         Column(
@@ -706,7 +783,7 @@ fun VpnScreen(
                         }
                         history.take(5).forEach { rec ->
                             Text(
-                                text = "${countryCodeToFlag(rec.countryCode)} ${rec.serverName} · ${rec.durationSec}s · ${FormatUtils.formatBytes(rec.bytesUsed)}",
+                                text = "${countryCodeToFlag(rec.countryCode)} ${rec.serverName} · ${FormatUtils.formatDuration(rec.durationSec)} · ${FormatUtils.formatBytes(rec.bytesUsed)}",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

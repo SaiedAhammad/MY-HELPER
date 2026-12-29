@@ -1,11 +1,24 @@
+import 'dotenv/config';
 import express from 'express';
 import dns from 'node:dns/promises';
+import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import JSZip from 'jszip';
+import { WebSocketServer } from 'ws';
 import { createServer as createViteServer } from 'vite';
+import {
+  analyzeDocumentWithHelium,
+  attachLiveTranscriptionBridge,
+  attachLiveTranslationBridge,
+  formatGeminiApiError,
+  inferAudioMimeType,
+  inferDocMimeType,
+  liveAi,
+  transcribeAudioFile,
+} from './server-gemini.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const MAX_REDIRECTS = 5;
@@ -239,6 +252,113 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
+  });
+
+  app.use('/api/ai', express.json({ limit: '60mb' }));
+
+  app.get('/api/ai/voices', async (_req, res) => {
+    const fallbackVoices = [
+      { id: 'Kore', displayName: 'Kore', gender: 'female', languageCode: 'en-US' },
+      { id: 'Puck', displayName: 'Puck', gender: 'male', languageCode: 'en-US' },
+      { id: 'Zephyr', displayName: 'Zephyr', gender: 'female', languageCode: 'en-US' },
+      { id: 'Charon', displayName: 'Charon', gender: 'male', languageCode: 'en-US' },
+      { id: 'Fenrir', displayName: 'Fenrir', gender: 'male', languageCode: 'en-US' },
+      { id: 'Aoede', displayName: 'Aoede', gender: 'female', languageCode: 'en-US' },
+    ];
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        res.json({ voices: fallbackVoices });
+        return;
+      }
+      const { voices = [] } = await liveAi.voices.list({
+        type: ['prebuilt'],
+        page_size: 100,
+      });
+      const mapped = voices
+        .filter((v) => v?.id)
+        .slice(0, 40)
+        .map((v) => ({
+          id: v.id,
+          displayName: v.display_name || v.id,
+          gender: v.gender || '',
+          languageCode: v.language_code || '',
+        }));
+      res.json({ voices: mapped.length > 0 ? mapped : fallbackVoices });
+    } catch {
+      res.json({ voices: fallbackVoices });
+    }
+  });
+
+  app.post('/api/ai/analyze-doc', async (req, res) => {
+    try {
+      const { fileName, mimeType, data, mode, question, history } = req.body as {
+        fileName?: string;
+        mimeType?: string;
+        data?: string;
+        mode?: 'summary' | 'extract' | 'qa';
+        question?: string;
+        history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+      };
+
+      if (!fileName || !data || typeof data !== 'string') {
+        res.status(400).json({ error: 'Missing uploaded file name or base64 data.' });
+        return;
+      }
+
+      const resolvedMime = inferDocMimeType(fileName, mimeType);
+      if (!resolvedMime) {
+        res.status(400).json({
+          error: 'Unsupported file type. Upload a PDF (.pdf), Word (.docx), Excel (.xlsx), or PowerPoint (.pptx) file.',
+        });
+        return;
+      }
+
+      const validMode = mode === 'extract' || mode === 'qa' ? mode : 'summary';
+      const result = await analyzeDocumentWithHelium({
+        fileName,
+        mimeType: resolvedMime,
+        base64Data: data,
+        mode: validMode,
+        question,
+        history: Array.isArray(history) ? history : [],
+      });
+
+      res.json(result);
+    } catch (err) {
+      const formatted = formatGeminiApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/ai/transcribe-audio', async (req, res) => {
+    try {
+      const { fileName, mimeType, data, includeTimestamps, languageHint } = req.body as {
+        fileName?: string;
+        mimeType?: string;
+        data?: string;
+        includeTimestamps?: boolean;
+        languageHint?: string;
+      };
+
+      if (!data || typeof data !== 'string') {
+        res.status(400).json({ error: 'Missing audio data.' });
+        return;
+      }
+
+      const resolvedMime = inferAudioMimeType(fileName || 'recording.webm', mimeType);
+      const result = await transcribeAudioFile({
+        fileName: fileName || 'recording.webm',
+        mimeType: resolvedMime,
+        base64Data: data,
+        includeTimestamps: Boolean(includeTimestamps),
+        languageHint,
+      });
+
+      res.json(result);
+    } catch (err) {
+      const formatted = formatGeminiApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
   });
 
   app.get('/api/vpn-servers', async (_req, res) => {
@@ -716,7 +836,29 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = http.createServer(app);
+  const translateWss = new WebSocketServer({ noServer: true });
+  const transcribeWss = new WebSocketServer({ noServer: true });
+
+  attachLiveTranslationBridge(translateWss);
+  attachLiveTranscriptionBridge(transcribeWss);
+
+  httpServer.on('upgrade', (request, socket, head) => {
+    const pathname = new URL(request.url || '/', 'http://localhost').pathname;
+    if (pathname === '/ws/live-translate') {
+      translateWss.handleUpgrade(request, socket, head, (ws) => {
+        translateWss.emit('connection', ws, request);
+      });
+    } else if (pathname === '/ws/live-transcribe') {
+      transcribeWss.handleUpgrade(request, socket, head, (ws) => {
+        transcribeWss.emit('connection', ws, request);
+      });
+    } else {
+      socket.destroy();
+    }
+  });
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`My Helper server listening on http://localhost:${PORT}`);
   });
 }
