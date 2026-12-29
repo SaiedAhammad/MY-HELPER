@@ -25,26 +25,69 @@ const ICON_COLORS = [
   '#BE123C',
 ];
 
-interface MyAppsScreenProps {
+export interface MyAppsSectionProps {
   strings: StringResources;
   apps: WebAppItem[];
-  openAddTrigger: number;
+  openAddTrigger?: number;
   onAddApp: (name: string, url: string, color: string, iconUrl?: string) => void;
   onUpdateApp: (id: string, name: string, url: string, color: string, iconUrl?: string) => void;
   onDeleteApp: (id: string) => void;
   onLaunchApp: (app: WebAppItem) => void;
+}
+
+interface MyAppsScreenProps extends MyAppsSectionProps {
   onOpenMenu: () => void;
 }
 
 export const MyAppsScreen: React.FC<MyAppsScreenProps> = ({
   strings,
   apps,
-  openAddTrigger,
+  openAddTrigger = 0,
   onAddApp,
   onUpdateApp,
   onDeleteApp,
   onLaunchApp,
   onOpenMenu,
+}) => {
+  return (
+    <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-32 animate-page-enter">
+      <header className="flex items-start justify-between gap-3 mb-5">
+        <div className="min-w-0">
+          <h1 className="text-2xl sm:text-[28px] font-extrabold tracking-tight">
+            {strings.myAppsTitle}
+          </h1>
+          <p className="mt-1 text-xs app-muted">{strings.webViewMenuHint}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenMenu}
+          aria-label={strings.menuTitle}
+          className="w-11 h-11 rounded-2xl app-card border flex items-center justify-center shrink-0 soft-3d-card cursor-pointer helper-press"
+        >
+          <Menu className="w-5 h-5" />
+        </button>
+      </header>
+      <MyAppsSection
+        strings={strings}
+        apps={apps}
+        openAddTrigger={openAddTrigger}
+        onAddApp={onAddApp}
+        onUpdateApp={onUpdateApp}
+        onDeleteApp={onDeleteApp}
+        onLaunchApp={onLaunchApp}
+      />
+    </div>
+  );
+};
+
+export const MyAppsSection: React.FC<MyAppsSectionProps> = ({
+  strings,
+  apps,
+  openAddTrigger = 0,
+  onAddApp,
+  onUpdateApp,
+  onDeleteApp,
+  onLaunchApp,
 }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingApp, setEditingApp] = useState<WebAppItem | null>(null);
@@ -150,52 +193,42 @@ export const MyAppsScreen: React.FC<MyAppsScreenProps> = ({
   };
 
   return (
-    <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-32 animate-page-enter">
-      <header className="flex items-start justify-between gap-3">
+    <section>
+      <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-2xl sm:text-[28px] font-extrabold tracking-tight">
+          <h2 className="text-base sm:text-lg font-extrabold tracking-tight">
             {strings.myAppsTitle}
-          </h1>
-          <p className="mt-1 text-xs app-muted">{strings.webViewMenuHint}</p>
+          </h2>
+          <p className="text-[11px] app-muted truncate">{strings.webViewMenuHint}</p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={openAddModal}
-            className="min-h-[42px] px-3.5 rounded-2xl bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-lg cursor-pointer helper-press whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" strokeWidth={2.5} />
-            <span>{strings.addAppBtn}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onOpenMenu}
-            aria-label={strings.menuTitle}
-            className="w-11 h-11 rounded-2xl app-card border flex items-center justify-center soft-3d-card cursor-pointer helper-press"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-        </div>
-      </header>
+        <button
+          type="button"
+          onClick={openAddModal}
+          className="min-h-[40px] px-3.5 rounded-2xl bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-xs font-bold flex items-center gap-1.5 shadow-lg cursor-pointer helper-press whitespace-nowrap shrink-0"
+        >
+          <Plus className="w-4 h-4" strokeWidth={2.5} />
+          <span>{strings.addAppBtn}</span>
+        </button>
+      </div>
 
       {apps.length === 0 ? (
-        <div className="mt-10 rounded-3xl app-card border p-8 sm:p-10 text-center soft-3d-card max-w-lg mx-auto">
-          <div className="w-16 h-16 mx-auto rounded-3xl app-accent-soft flex items-center justify-center">
-            <Globe className="w-8 h-8" />
+        <div className="mt-3 rounded-3xl app-card border p-6 sm:p-8 text-center soft-3d-card">
+          <div className="w-12 h-12 mx-auto rounded-2xl app-accent-soft flex items-center justify-center">
+            <Globe className="w-6 h-6" />
           </div>
-          <h2 className="mt-5 text-lg font-bold">{strings.emptyMyAppsTitle}</h2>
-          <p className="mt-2 text-sm app-muted leading-relaxed">{strings.emptyMyAppsBody}</p>
+          <h3 className="mt-3 text-base font-bold">{strings.emptyMyAppsTitle}</h3>
+          <p className="mt-1.5 text-xs app-muted leading-relaxed max-w-sm mx-auto">{strings.emptyMyAppsBody}</p>
           <button
             type="button"
             onClick={openAddModal}
-            className="mt-6 min-h-[46px] px-6 rounded-2xl bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-sm font-bold inline-flex items-center gap-2 cursor-pointer helper-press"
+            className="mt-4 min-h-[42px] px-5 rounded-2xl bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-xs font-bold inline-flex items-center gap-2 cursor-pointer helper-press"
           >
             <Plus className="w-4 h-4" strokeWidth={2.5} />
             {strings.addAppBtn}
           </button>
         </div>
       ) : (
-        <div className="mt-7 grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-4">
+        <div className="mt-4 grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 sm:gap-4">
           {apps.map((app) => {
             const logoSrc = app.iconUrl || getFaviconUrl(app.url);
             const showLogo = logoSrc && !brokenIcons[app.id];
@@ -480,6 +513,6 @@ export const MyAppsScreen: React.FC<MyAppsScreenProps> = ({
           setDeleteTarget(null);
         }}
       />
-    </div>
+    </section>
   );
 };

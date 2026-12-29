@@ -90,7 +90,7 @@ export const AiHubScreen: React.FC<AiHubScreenProps> = ({
   onOpenMenu,
   onShowToast,
 }) => {
-  const [activeTool, setActiveTool] = useState<'shortcuts' | 'translate' | 'docs' | 'transcribe'>(
+  const [activeTool, setActiveTool] = useState<'shortcuts' | 'voice' | 'docs'>(
     'shortcuts'
   );
   const [pulseId, setPulseId] = useState<AiServiceId | null>(null);
@@ -214,14 +214,13 @@ export const AiHubScreen: React.FC<AiHubScreenProps> = ({
 
       <nav
         aria-label="AI Studio tools"
-        className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-2"
+        className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-2"
       >
         {(
           [
             { id: 'shortcuts', label: strings.aiShortcutsTab, Icon: Sparkles },
-            { id: 'translate', label: strings.aiLiveTranslateTitle, Icon: Languages },
+            { id: 'voice', label: strings.aiVoiceStudioTitle, Icon: Languages },
             { id: 'docs', label: strings.aiAnalyzeDocsTitle, Icon: FileText },
-            { id: 'transcribe', label: strings.aiTranscribeTitle, Icon: AudioLines },
           ] as const
         ).map(({ id, label, Icon }) => {
           const isActive = activeTool === id;
@@ -243,16 +242,15 @@ export const AiHubScreen: React.FC<AiHubScreenProps> = ({
         })}
       </nav>
 
-      {activeTool === 'translate' && (
-        <LiveTranslatePanel strings={strings} onShowToast={onShowToast} />
+      {activeTool === 'voice' && (
+        <div className="space-y-6">
+          <LiveTranslatePanel strings={strings} onShowToast={onShowToast} />
+          <TranscribeAudioPanel strings={strings} onShowToast={onShowToast} />
+        </div>
       )}
 
       {activeTool === 'docs' && (
         <AnalyzeDocsPanel strings={strings} onShowToast={onShowToast} />
-      )}
-
-      {activeTool === 'transcribe' && (
-        <TranscribeAudioPanel strings={strings} onShowToast={onShowToast} />
       )}
 
       {activeTool === 'shortcuts' && (
@@ -261,14 +259,14 @@ export const AiHubScreen: React.FC<AiHubScreenProps> = ({
             <h2 className="text-xs font-bold uppercase tracking-wider app-muted px-1 mb-3">
               {strings.aiBuiltInToolsHeading}
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {(
                 [
                   {
-                    id: 'translate',
-                    title: strings.aiLiveTranslateTitle,
-                    desc: strings.aiLiveTranslateDesc,
-                    Icon: Languages,
+                    id: 'voice',
+                    title: strings.aiVoiceStudioTitle,
+                    desc: strings.aiVoiceStudioDesc,
+                    Icon: AudioLines,
                     accent: '#0E7490',
                   },
                   {
@@ -277,13 +275,6 @@ export const AiHubScreen: React.FC<AiHubScreenProps> = ({
                     desc: strings.aiAnalyzeDocsDesc,
                     Icon: FileText,
                     accent: '#1D4ED8',
-                  },
-                  {
-                    id: 'transcribe',
-                    title: strings.aiTranscribeTitle,
-                    desc: strings.aiTranscribeDesc,
-                    Icon: AudioLines,
-                    accent: '#6D28D9',
                   },
                 ] as const
               ).map(({ id, title, desc, Icon, accent }) => (

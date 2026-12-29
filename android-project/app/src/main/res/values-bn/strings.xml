@@ -194,4 +194,38 @@
     <string name="note_checklist_toggle">চেকলিস্ট বদলান</string>
     <string name="note_copy">কপি</string>
     <string name="note_archive_toggle">আর্কাইভ বা ফিরান</string>
+
+    <!-- VPN Quick Tile & Locations -->
+    <string name="vpn_tile_label">My Helper VPN</string>
+    <string name="vpn_tile_added">VPN টাইল নোটিফিকেশন বারে যোগ হয়েছে!</string>
+    <string name="vpn_tile_hint">উপর থেকে নোটিফিকেশন বার নামিয়ে Edit (পেন্সিল আইকন) চাপুন এবং &quot;My Helper VPN&quot; টেনে উপরে আনুন।</string>
+    <string name="vpn_locations_title">সার্ভার লোকেশন</string>
+    <string name="vpn_search_locations">দেশ বা সার্ভার খুঁজুন</string>
+    <string name="vpn_session_label">সেশন</string>
+    <string name="vpn_live_traffic">লাইভ ট্রাফিক</string>
+    <string name="vpn_ad_blocking">অ্যাড ব্লকিং (AdGuard DNS)</string>
+    <string name="vpn_auto_failover">অটো-ফেইলওভার সার্ভার</string>
+    <string name="vpn_auto_failover_hint">একটি সার্ভার না ধরলে অটোমেটিক পরের দ্রুত সার্ভার চেষ্টা করবে</string>
+    <string name="vpn_add_tile_btn">টাইল যোগ</string>
+
+    <!-- My Apps Pinned Shortcut -->
+    <string name="shortcut_unsupported">এই লঞ্চারে হোম স্ক্রিন শর্টকাট সাপোর্ট করে না।</string>
+    <string name="shortcut_pinned_toast">%1$s হোম স্ক্রিনে যোগ হয়েছে</string>
+
+    <!-- All Tools Home & Update Alerts -->
+    <string name="all_tools_heading">সব টুলস</string>
+    <string name="tool_downloads_desc">লিংক পেস্ট ও ডাউনলোড</string>
+    <string name="tool_ai_hub_desc">AI শর্টকাট ও স্টুডিও</string>
+    <string name="tool_notes_desc">দ্রুত নোট ও চেকলিস্ট</string>
+    <string name="tool_vpn_desc">নিরাপদ VPN ও সার্ভার</string>
+    <string name="tool_check_updates">আপডেট চেক</string>
+    <string name="tool_check_updates_desc">ভার্সন ও রিলিজ নোটস</string>
+    <string name="tool_settings_desc">ভাষা, লাইট/ডার্ক ও রিপো</string>
+    <string name="update_dialog_title">নতুন আপডেট এসেছে</string>
+    <string name="update_later">পরে</string>
+    <string name="update_release_notes">রিলিজ নোটস (কী কী পরিবর্তন হয়েছে)</string>
+    <string name="update_current_vs_new">বর্তমান v%1$s → নতুন v%2$s</string>
+    <string name="update_notification_title">My Helper v%1$s আপডেট এসেছে</string>
+    <string name="update_no_notes">নতুন উন্নতি ও বাগ ফিক্স যুক্ত হয়েছে।</string>
+    <string name="github_repo_label">GitHub রিপোজিটরি (owner/repo)</string>
 </resources>

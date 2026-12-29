@@ -14,12 +14,13 @@ private val Context.dataStore by preferencesDataStore(name = "my_helper_settings
 
 data class UserSettings(
     val language: String = "en",
-    val themeMode: String = "system",
+    val themeMode: String = "dark",
     val downloadFolder: String = "Downloads/MyHelper",
     val wifiOnly: Boolean = false,
     val maxSimultaneous: Int = 2,
     val notificationsEnabled: Boolean = true,
     val defaultQuality: String = "best",
+    val githubRepo: String = "SaiedAhammad/MY-HELPER",
     val userUid: String = "",
     val userEmail: String = "",
     val userName: String = "",
@@ -40,6 +41,7 @@ class SettingsDataStore(private val context: Context) {
         val MAX_SIMULTANEOUS = intPreferencesKey("max_simultaneous")
         val NOTIFICATIONS = booleanPreferencesKey("notifications_enabled")
         val DEFAULT_QUALITY = stringPreferencesKey("default_quality")
+        val GITHUB_REPO = stringPreferencesKey("github_repo")
         val USER_UID = stringPreferencesKey("user_uid")
         val USER_EMAIL = stringPreferencesKey("user_email")
         val USER_NAME = stringPreferencesKey("user_name")
@@ -49,14 +51,17 @@ class SettingsDataStore(private val context: Context) {
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
+        val rawTheme = prefs[Keys.THEME_MODE] ?: "dark"
+        val resolvedTheme = if (rawTheme == "light") "light" else "dark"
         UserSettings(
             language = prefs[Keys.LANGUAGE] ?: "en",
-            themeMode = prefs[Keys.THEME_MODE] ?: "system",
+            themeMode = resolvedTheme,
             downloadFolder = prefs[Keys.DOWNLOAD_FOLDER] ?: "Downloads/MyHelper",
             wifiOnly = prefs[Keys.WIFI_ONLY] ?: false,
             maxSimultaneous = (prefs[Keys.MAX_SIMULTANEOUS] ?: 2).coerceIn(1, 3),
             notificationsEnabled = prefs[Keys.NOTIFICATIONS] ?: true,
             defaultQuality = prefs[Keys.DEFAULT_QUALITY] ?: "best",
+            githubRepo = prefs[Keys.GITHUB_REPO]?.takeIf { it.isNotBlank() } ?: "SaiedAhammad/MY-HELPER",
             userUid = prefs[Keys.USER_UID] ?: "",
             userEmail = prefs[Keys.USER_EMAIL] ?: "",
             userName = prefs[Keys.USER_NAME] ?: "",
@@ -71,7 +76,7 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setThemeMode(mode: String) {
-        context.dataStore.edit { it[Keys.THEME_MODE] = mode }
+        context.dataStore.edit { it[Keys.THEME_MODE] = if (mode == "light") "light" else "dark" }
     }
 
     suspend fun setDownloadFolder(folder: String) {
@@ -92,6 +97,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setDefaultQuality(quality: String) {
         context.dataStore.edit { it[Keys.DEFAULT_QUALITY] = quality }
+    }
+
+    suspend fun setGithubRepo(repo: String) {
+        context.dataStore.edit { it[Keys.GITHUB_REPO] = repo.trim() }
     }
 
     suspend fun saveUserAccount(uid: String, email: String, name: String, photoUrl: String, refreshToken: String) {

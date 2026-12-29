@@ -1,5 +1,5 @@
 export type LanguageCode = 'en' | 'bn';
-export type ThemeMode = 'system' | 'light' | 'dark';
+export type ThemeMode = 'light' | 'dark';
 export type TabId = 'home' | 'downloads' | 'aihub' | 'notebook' | 'myapps' | 'vpn' | 'settings';
 export type DownloadType = 'image' | 'media' | 'document' | 'other';
 export type DownloadQuality = 'best' | '8k' | '4k' | '1080p' | '720p' | '480p' | 'audio' | 'thumbnail';
@@ -142,7 +142,7 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   language: 'en',
-  themeMode: 'system',
+  themeMode: 'dark',
   downloadFolder: 'Downloads/MyHelper',
   wifiOnly: false,
   maxSimultaneous: 2,

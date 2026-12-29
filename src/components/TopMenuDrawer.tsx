@@ -3,7 +3,6 @@ import {
   Cloud,
   Download,
   Home,
-  LayoutGrid,
   LogOut,
   RefreshCw,
   Settings,
@@ -55,7 +54,6 @@ export const TopMenuDrawer: React.FC<TopMenuDrawerProps> = ({
     { id: 'downloads', label: strings.navDownloads, icon: <Download className="w-4 h-4" /> },
     { id: 'aihub', label: strings.navAiHub, icon: <Sparkles className="w-4 h-4" /> },
     { id: 'notebook', label: strings.navNotebook, icon: <StickyNote className="w-4 h-4" /> },
-    { id: 'myapps', label: strings.navMyApps, icon: <LayoutGrid className="w-4 h-4" /> },
     { id: 'vpn', label: strings.navVpn, icon: <Shield className="w-4 h-4" /> },
     { id: 'settings', label: strings.menuOpenSettings, icon: <Settings className="w-4 h-4" /> },
   ];

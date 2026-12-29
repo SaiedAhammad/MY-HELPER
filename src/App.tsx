@@ -29,6 +29,7 @@ import {
   getFileBlob,
   loadCustomAis,
   loadDownloadMeta,
+  loadGithubRepo,
   loadNotes,
   loadSettings,
   loadWebApps,
@@ -39,6 +40,7 @@ import {
   saveSettings,
   saveWebApps,
 } from './utils/storage';
+import { checkGithubUpdate, ReleaseUpdateInfo } from './utils/appUpdate';
 import { auth, googleProvider, testConnection } from './firebase/config';
 import {
   loadCloudBundle,
@@ -53,6 +55,7 @@ import {
   upsertNotebookNote,
   upsertWebAppRecord,
 } from './firebase/sync';
+import { Download, RefreshCw, X } from 'lucide-react';
 import { SplashScreen } from './components/SplashScreen';
 import { AuthGateScreen } from './components/AuthGateScreen';
 import { TopMenuDrawer } from './components/TopMenuDrawer';
@@ -61,7 +64,6 @@ import { HomeScreen } from './features/home/HomeScreen';
 import { DownloadsScreen } from './features/downloads/DownloadsScreen';
 import { AiHubScreen } from './features/aihub/AiHubScreen';
 import { NotebookScreen } from './features/notebook/NotebookScreen';
-import { MyAppsScreen } from './features/myapps/MyAppsScreen';
 import { FullScreenWebAppView } from './features/myapps/FullScreenWebAppView';
 import { SettingsScreen } from './features/settings/SettingsScreen';
 import { VpnScreen } from './features/vpn/VpnScreen';
@@ -153,7 +155,7 @@ export default function App() {
   const [inputError, setInputError] = useState<string | null>(null);
   const [sharedNotice, setSharedNotice] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [openAddAppTrigger] = useState(0);
+  const [updateModalInfo, setUpdateModalInfo] = useState<ReleaseUpdateInfo | null>(null);
   const [launchedApp, setLaunchedApp] = useState<WebAppItem | null>(null);
   const [launchedAi, setLaunchedAi] = useState<AiServiceDefinition | null>(null);
   const pendingLaunchIdRef = useRef<string | null>(null);
@@ -257,32 +259,64 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Apply dual-theme class, explicit data-theme-mode (true black vs system navy vs light), and lang
+  // Apply Light or Refined Dark theme and lang
   useEffect(() => {
     const root = document.documentElement;
     root.lang = settings.language;
-    root.setAttribute('data-theme-mode', settings.themeMode);
+    const isDark = settings.themeMode !== 'light';
+    root.setAttribute('data-theme-mode', isDark ? 'dark' : 'light');
+    root.classList.toggle('dark', isDark);
 
-    const applyTheme = (isDark: boolean) => {
-      root.classList.toggle('dark', isDark);
-      const metaTheme = document.querySelector('meta[name="theme-color"]');
-      if (metaTheme) {
-        if (!isDark) metaTheme.setAttribute('content', '#F2F8FA');
-        else if (settings.themeMode === 'dark') metaTheme.setAttribute('content', '#000000');
-        else metaTheme.setAttribute('content', '#0C1230');
-      }
-    };
-
-    if (settings.themeMode === 'system') {
-      const mql = window.matchMedia('(prefers-color-scheme: dark)');
-      applyTheme(mql.matches);
-      const listener = (e: MediaQueryListEvent) => applyTheme(e.matches);
-      mql.addEventListener('change', listener);
-      return () => mql.removeEventListener('change', listener);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDark ? '#090E1A' : '#F2F8FA');
     }
-
-    applyTheme(settings.themeMode === 'dark');
   }, [settings.themeMode, settings.language]);
+
+  const handleCheckUpdates = useCallback(
+    async (manualFeedback: boolean) => {
+      try {
+        if (manualFeedback) showToast(strings.githubChecking);
+        const res = await checkGithubUpdate(loadGithubRepo(), strings.versionValue);
+        if (res.status === 'no_release') {
+          if (manualFeedback) showToast(strings.githubNoReleaseYet);
+          return;
+        }
+        if (res.info.isUpdateAvailable) {
+          setUpdateModalInfo(res.info);
+          if (
+            settingsRef.current.notificationsEnabled &&
+            typeof window !== 'undefined' &&
+            'Notification' in window &&
+            Notification.permission === 'granted'
+          ) {
+            try {
+              new Notification(`${strings.updateDialogTitle} · v${res.info.versionName}`, {
+                body: `v${strings.versionValue} → v${res.info.versionName}`,
+                icon: ROBOT_ICON_PATH,
+              });
+            } catch {
+              // Ignore notification error
+            }
+          }
+        } else if (manualFeedback) {
+          showToast(`${strings.githubUpToDate} (v${res.info.versionName})`);
+        }
+      } catch {
+        if (manualFeedback) showToast(strings.githubCheckFailed);
+      }
+    },
+    [showToast, strings.githubCheckFailed, strings.githubChecking, strings.githubNoReleaseYet, strings.githubUpToDate, strings.updateDialogTitle, strings.versionValue]
+  );
+
+  // Automatic startup release check
+  useEffect(() => {
+    if (!authReady || !user) return;
+    const timer = window.setTimeout(() => {
+      handleCheckUpdates(false).catch(() => undefined);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [authReady, user, handleCheckUpdates]);
 
   useEffect(() => {
     saveSettings(settings);
@@ -312,7 +346,7 @@ export default function App() {
       if (extracted) {
         setUrlInput(extracted);
         setSharedNotice(STRINGS[loadSettings().language].sharedLinkReceived);
-        setActiveTab('home');
+        setActiveTab('downloads');
       }
       const launchId = params.get('launch_app');
       if (launchId) {
@@ -935,9 +969,58 @@ export default function App() {
       />
 
       <main className="relative z-10 min-h-screen">
-        {activeTab === 'home' && (
+        {(activeTab === 'home' || activeTab === 'myapps') && (
           <HomeScreen
             strings={strings}
+            webApps={webApps}
+            activeDownloadsCount={activeCount + queuedCount}
+            onAddApp={(name, url, color, iconUrl) => {
+              const now = Date.now();
+              const item: WebAppItem = {
+                id: makeId('app'),
+                name,
+                url,
+                color,
+                iconUrl,
+                createdAt: now,
+                updatedAt: now,
+              };
+              setWebApps((prev) => [item, ...prev]);
+              upsertWebAppRecord(user.uid, item).catch(() => undefined);
+            }}
+            onUpdateApp={(id, name, url, color, iconUrl) => {
+              setWebApps((prev) =>
+                prev.map((a) => {
+                  if (a.id !== id) return a;
+                  const updated: WebAppItem = {
+                    ...a,
+                    name,
+                    url,
+                    color,
+                    iconUrl: iconUrl ?? a.iconUrl,
+                    updatedAt: Date.now(),
+                  };
+                  upsertWebAppRecord(user.uid, updated).catch(() => undefined);
+                  return updated;
+                })
+              );
+            }}
+            onDeleteApp={(id) => {
+              setWebApps((prev) => prev.filter((a) => a.id !== id));
+              removeWebAppRecord(user.uid, id).catch(() => undefined);
+            }}
+            onLaunchApp={(app) => setLaunchedApp(app)}
+            onNavigateTab={setActiveTab}
+            onCheckUpdates={() => handleCheckUpdates(true)}
+            onOpenMenu={() => setMenuOpen(true)}
+            onOpenSettings={() => setActiveTab('settings')}
+          />
+        )}
+
+        {activeTab === 'downloads' && (
+          <DownloadsScreen
+            strings={strings}
+            items={downloads}
             urlInput={urlInput}
             onUrlChange={(val) => {
               setUrlInput(val);
@@ -953,15 +1036,6 @@ export default function App() {
             totalActiveSpeed={totalActiveSpeed}
             activeCount={activeCount}
             queuedCount={queuedCount}
-            onOpenMenu={() => setMenuOpen(true)}
-            onOpenSettings={() => setActiveTab('settings')}
-          />
-        )}
-
-        {activeTab === 'downloads' && (
-          <DownloadsScreen
-            strings={strings}
-            items={downloads}
             onPause={handlePause}
             onResume={handleResume}
             onRetry={handleRetry}
@@ -1007,51 +1081,6 @@ export default function App() {
             }}
             onOpenMenu={() => setMenuOpen(true)}
             onShowToast={showToast}
-          />
-        )}
-
-        {activeTab === 'myapps' && (
-          <MyAppsScreen
-            strings={strings}
-            apps={webApps}
-            openAddTrigger={openAddAppTrigger}
-            onAddApp={(name, url, color, iconUrl) => {
-              const now = Date.now();
-              const item: WebAppItem = {
-                id: makeId('app'),
-                name,
-                url,
-                color,
-                iconUrl,
-                createdAt: now,
-                updatedAt: now,
-              };
-              setWebApps((prev) => [item, ...prev]);
-              upsertWebAppRecord(user.uid, item).catch(() => undefined);
-            }}
-            onUpdateApp={(id, name, url, color, iconUrl) => {
-              setWebApps((prev) =>
-                prev.map((a) => {
-                  if (a.id !== id) return a;
-                  const updated: WebAppItem = {
-                    ...a,
-                    name,
-                    url,
-                    color,
-                    iconUrl: iconUrl ?? a.iconUrl,
-                    updatedAt: Date.now(),
-                  };
-                  upsertWebAppRecord(user.uid, updated).catch(() => undefined);
-                  return updated;
-                })
-              );
-            }}
-            onDeleteApp={(id) => {
-              setWebApps((prev) => prev.filter((a) => a.id !== id));
-              removeWebAppRecord(user.uid, id).catch(() => undefined);
-            }}
-            onLaunchApp={(app) => setLaunchedApp(app)}
-            onOpenMenu={() => setMenuOpen(true)}
           />
         )}
 
@@ -1120,6 +1149,69 @@ export default function App() {
           logoutLabel={strings.aiLogout}
           noteText={launchedAi ? strings.aiInAppBlockedNote : strings.webViewBlockedNote}
         />
+      )}
+
+      {updateModalInfo && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setUpdateModalInfo(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl app-card border p-6 soft-3d-card animate-page-enter"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl app-accent-soft flex items-center justify-center shrink-0">
+                  <RefreshCw className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-lg font-extrabold truncate">{strings.updateDialogTitle}</h2>
+                  <p className="text-xs font-bold app-accent-text font-mono">
+                    v{strings.versionValue} → v{updateModalInfo.versionName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUpdateModalInfo(null)}
+                aria-label={strings.close}
+                className="w-9 h-9 rounded-2xl flex items-center justify-center app-muted cursor-pointer helper-press"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 rounded-2xl app-surface-bg border border-[var(--app-border)] p-3.5">
+              <div className="text-[11px] font-bold app-muted mb-1">{strings.updateReleaseNotes}</div>
+              <p className="text-xs whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
+                {updateModalInfo.releaseNotes || strings.updateNoNotes}
+              </p>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setUpdateModalInfo(null)}
+                className="min-h-[44px] px-4 rounded-2xl text-sm font-semibold app-muted cursor-pointer helper-press"
+              >
+                {strings.updateLater}
+              </button>
+              <a
+                href={updateModalInfo.apkUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setUpdateModalInfo(null)}
+                className="min-h-[44px] px-5 rounded-2xl bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-sm font-bold inline-flex items-center gap-2 cursor-pointer helper-press shadow-lg"
+              >
+                <Download className="w-4 h-4" />
+                <span>{strings.githubDownloadApk}</span>
+              </a>
+            </div>
+          </div>
+        </div>
       )}
 
       {toast && (

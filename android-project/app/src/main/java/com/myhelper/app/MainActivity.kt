@@ -2,8 +2,10 @@ package com.myhelper.app
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +25,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,34 +33,42 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.StickyNote2
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -89,9 +100,10 @@ import com.myhelper.app.feature.downloads.DownloadsScreen
 import com.myhelper.app.feature.downloads.VideoMetadata
 import com.myhelper.app.feature.downloads.YtDlpEngine
 import com.myhelper.app.feature.home.HomeScreen
-import com.myhelper.app.feature.myapps.MyAppsScreen
 import com.myhelper.app.feature.myapps.WebAppFullScreenView
 import com.myhelper.app.feature.notebook.NotebookScreen
+import com.myhelper.app.feature.settings.AppUpdateChecker
+import com.myhelper.app.feature.settings.ReleaseUpdateInfo
 import com.myhelper.app.feature.settings.SettingsScreen
 import com.myhelper.app.feature.vpn.VpnScreen
 import com.myhelper.app.ui.components.FloatingPillBottomBar
@@ -110,6 +122,7 @@ import java.util.UUID
 class MainActivity : AppCompatActivity() {
     private val sharedUrlState = mutableStateOf<String?>(null)
     private val pinnedAppState = mutableStateOf<WebAppEntity?>(null)
+    private val openUpdateSignal = mutableStateOf(false)
 
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -147,6 +160,58 @@ class MainActivity : AppCompatActivity() {
             var probingInfo by remember { mutableStateOf(false) }
             var videoInfo by remember { mutableStateOf<VideoMetadata?>(null) }
             var probeError by remember { mutableStateOf<String?>(null) }
+
+            var updateDialogInfo by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
+            var downloadingUpdateApk by remember { mutableStateOf(false) }
+            var updateApkProgress by remember { mutableIntStateOf(0) }
+
+            fun triggerUpdateCheck(manualFeedback: Boolean) {
+                scope.launch {
+                    if (manualFeedback) {
+                        Toast.makeText(this@MainActivity, R.string.update_checking, Toast.LENGTH_SHORT).show()
+                    }
+                    val res = AppUpdateChecker.check(settings.githubRepo)
+                    res.onSuccess { info ->
+                        if (info.isUpdateAvailable) {
+                            updateDialogInfo = info
+                            AppUpdateChecker.postUpdateNotification(this@MainActivity, info)
+                        } else if (manualFeedback) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "${getString(R.string.update_up_to_date)} (v${BuildConfig.VERSION_NAME})",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }.onFailure { err ->
+                        if (manualFeedback) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                err.message ?: getString(R.string.update_check_failed),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+            }
+
+            // Startup auto-check for new APK releases + notification
+            LaunchedEffect(Unit) {
+                delay(1500L)
+                val res = AppUpdateChecker.check(settings.githubRepo)
+                res.onSuccess { info ->
+                    if (info.isUpdateAvailable) {
+                        updateDialogInfo = info
+                        AppUpdateChecker.postUpdateNotification(this@MainActivity, info)
+                    }
+                }
+            }
+
+            LaunchedEffect(openUpdateSignal.value) {
+                if (openUpdateSignal.value) {
+                    openUpdateSignal.value = false
+                    triggerUpdateCheck(manualFeedback = true)
+                }
+            }
 
             LaunchedEffect(settings.defaultQuality) {
                 if (videoInfo == null) {
@@ -197,7 +262,7 @@ class MainActivity : AppCompatActivity() {
 
             sharedUrlState.value?.let { incoming ->
                 urlInput = incoming
-                currentRoute = HelperTab.Home.name
+                currentRoute = HelperTab.Downloads.name
                 sharedUrlState.value = null
             }
 
@@ -292,7 +357,6 @@ class MainActivity : AppCompatActivity() {
                                             Triple(HelperTab.Downloads.name, R.string.nav_downloads, Icons.Rounded.Download),
                                             Triple(HelperTab.AiHub.name, R.string.nav_ai_hub, Icons.Rounded.AutoAwesome),
                                             Triple(HelperTab.Notebook.name, R.string.nav_notebook, Icons.Rounded.StickyNote2),
-                                            Triple(HelperTab.MyApps.name, R.string.nav_my_apps, Icons.Rounded.GridView),
                                             Triple(HelperTab.Vpn.name, R.string.nav_vpn, Icons.Rounded.Shield),
                                             Triple("Settings", R.string.nav_settings, Icons.Rounded.Settings)
                                         )
@@ -321,6 +385,7 @@ class MainActivity : AppCompatActivity() {
                                 val totalSpeed = downloads
                                     .filter { it.status == "downloading" }
                                     .sumOf { it.speedBps }
+                                val activeDlCount = downloads.count { it.status == "downloading" || it.status == "queued" }
 
                                 AnimatedContent(
                                     targetState = currentRoute,
@@ -333,6 +398,19 @@ class MainActivity : AppCompatActivity() {
                                 ) { route ->
                                     when (route) {
                                         HelperTab.Home.name -> HomeScreen(
+                                            webApps = webApps,
+                                            activeDownloadsCount = activeDlCount,
+                                            onAddOrUpdateApp = { entity -> scope.launch { db.webAppDao().insert(entity) } },
+                                            onDeleteApp = { id -> scope.launch { db.webAppDao().deleteById(id) } },
+                                            onLaunchWebApp = { app -> launchedWebApp = app },
+                                            onNavigateTab = { tab -> currentRoute = tab.name },
+                                            onCheckUpdates = { triggerUpdateCheck(manualFeedback = true) },
+                                            onOpenSettings = { currentRoute = "Settings" },
+                                            onOpenMenu = { scope.launch { drawerState.open() } }
+                                        )
+
+                                        HelperTab.Downloads.name -> DownloadsScreen(
+                                            items = downloads,
                                             urlInput = urlInput,
                                             onUrlChange = {
                                                 urlInput = it
@@ -383,12 +461,6 @@ class MainActivity : AppCompatActivity() {
                                                     )
                                                 }
                                             },
-                                            onOpenSettings = { currentRoute = "Settings" },
-                                            onOpenMenu = { scope.launch { drawerState.open() } }
-                                        )
-
-                                        HelperTab.Downloads.name -> DownloadsScreen(
-                                            items = downloads,
                                             onDelete = { id -> scope.launch { db.downloadDao().deleteById(id) } },
                                             onOpenMenu = { scope.launch { drawerState.open() } }
                                         )
@@ -409,14 +481,6 @@ class MainActivity : AppCompatActivity() {
                                             notes = notebookNotes,
                                             onUpsertNote = { entity -> scope.launch { db.notebookNoteDao().upsert(entity) } },
                                             onDeleteNote = { id -> scope.launch { db.notebookNoteDao().deleteById(id) } },
-                                            onOpenMenu = { scope.launch { drawerState.open() } }
-                                        )
-
-                                        HelperTab.MyApps.name -> MyAppsScreen(
-                                            apps = webApps,
-                                            onAddOrUpdate = { entity -> scope.launch { db.webAppDao().insert(entity) } },
-                                            onDelete = { id -> scope.launch { db.webAppDao().deleteById(id) } },
-                                            onLaunch = { app -> launchedWebApp = app },
                                             onOpenMenu = { scope.launch { drawerState.open() } }
                                         )
 
@@ -444,6 +508,106 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
+                    updateDialogInfo?.let { info ->
+                        AlertDialog(
+                            onDismissRequest = { if (!downloadingUpdateApk) updateDialogInfo = null },
+                            title = {
+                                Column {
+                                    Text(
+                                        text = stringResource(R.string.update_dialog_title),
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = stringResource(
+                                            R.string.update_current_vs_new,
+                                            BuildConfig.VERSION_NAME,
+                                            info.versionName
+                                        ),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.update_release_notes),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 220.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                                            .padding(12.dp)
+                                            .verticalScroll(rememberScrollState())
+                                    ) {
+                                        Text(
+                                            text = info.releaseNotes.ifBlank { stringResource(R.string.update_no_notes) },
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    if (downloadingUpdateApk) {
+                                        LinearProgressIndicator(
+                                            progress = { (updateApkProgress / 100f).coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Text(
+                                            text = "${stringResource(R.string.status_downloading)} $updateApkProgress%",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                Button(
+                                    enabled = !downloadingUpdateApk,
+                                    onClick = {
+                                        downloadingUpdateApk = true
+                                        updateApkProgress = 0
+                                        scope.launch {
+                                            val res = AppUpdateChecker.downloadApk(this@MainActivity, info.apkUrl) { pct ->
+                                                updateApkProgress = pct
+                                            }
+                                            downloadingUpdateApk = false
+                                            res.onSuccess { file ->
+                                                updateDialogInfo = null
+                                                AppUpdateChecker.installDownloadedApk(this@MainActivity, file)
+                                            }.onFailure {
+                                                runCatching {
+                                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.apkUrl)))
+                                                }
+                                                Toast.makeText(
+                                                    this@MainActivity,
+                                                    it.message ?: "Opening browser download…",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Text(stringResource(R.string.install_update_btn))
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    enabled = !downloadingUpdateApk,
+                                    onClick = { updateDialogInfo = null }
+                                ) {
+                                    Text(stringResource(R.string.update_later))
+                                }
+                            }
+                        )
+                    }
+
                     AnimatedVisibility(
                         visible = showAnimatedSplash,
                         enter = fadeIn(tween(150)),
@@ -463,6 +627,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.getBooleanExtra(AppUpdateChecker.EXTRA_SHOW_UPDATE_DIALOG, false)) {
+            openUpdateSignal.value = true
+        }
         if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val shared = intent.getStringExtra(Intent.EXTRA_TEXT)
             if (!shared.isNullOrBlank()) {

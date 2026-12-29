@@ -30,7 +30,10 @@ data class VpnServer(
     val speedMbps: Int,
     val sessions: Int,
     val ovpnConfig: String,
-    val isImported: Boolean = false
+    val isImported: Boolean = false,
+    val protocol: String = "UDP",
+    val port: Int = 1194,
+    val reachable: Boolean = true
 )
 
 data class VpnSessionRecord(
@@ -52,7 +55,11 @@ data class VpnRuntimeState(
     val activeServerName: String = "",
     val activeCountryCode: String = "",
     val activeIp: String = "",
+    val exitIp: String = "",
+    val activeProtocol: String = "UDP",
     val statusMessage: String = "",
+    val failoverAttempt: Int = 0,
+    val failoverTotal: Int = 0,
     val connectedAtMs: Long = 0L,
     val rxBytes: Long = 0L,
     val txBytes: Long = 0L,

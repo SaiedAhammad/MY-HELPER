@@ -129,6 +129,8 @@ export interface StringResources {
   aiBuiltInToolsHeading: string;
   aiLiveTranslateTitle: string;
   aiLiveTranslateDesc: string;
+  aiVoiceStudioTitle: string;
+  aiVoiceStudioDesc: string;
   aiAnalyzeDocsTitle: string;
   aiAnalyzeDocsDesc: string;
   aiTranscribeTitle: string;
@@ -306,6 +308,18 @@ export interface StringResources {
   githubInvalidRepo: string;
   githubCheckFailed: string;
   githubNoReleaseYet: string;
+  allToolsHeading: string;
+  toolDownloadsDesc: string;
+  toolAiHubDesc: string;
+  toolNotesDesc: string;
+  toolVpnDesc: string;
+  toolCheckUpdates: string;
+  toolCheckUpdatesDesc: string;
+  toolSettingsDesc: string;
+  updateDialogTitle: string;
+  updateLater: string;
+  updateReleaseNotes: string;
+  updateNoNotes: string;
 }
 
 export function getQualityLabel(strings: StringResources, q: DownloadQuality): string {
@@ -447,6 +461,8 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     aiBuiltInToolsHeading: 'Built-in AI Studio',
     aiLiveTranslateTitle: 'Live translation',
     aiLiveTranslateDesc: 'Real-time voice-to-voice translation across 70+ languages.',
+    aiVoiceStudioTitle: 'Live Translate & Transcribe',
+    aiVoiceStudioDesc: 'Real-time voice translation on top with audio transcription right below.',
     aiAnalyzeDocsTitle: 'Analyze docs & files',
     aiAnalyzeDocsDesc: 'Upload PDF, Word, Excel, or PowerPoint to summarize, extract data, and ask questions.',
     aiTranscribeTitle: 'Transcribe audio',
@@ -621,6 +637,18 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     githubInvalidRepo: 'Enter a valid GitHub repo like username/my-helper.',
     githubCheckFailed: 'Could not reach GitHub releases right now.',
     githubNoReleaseYet: 'No APK release published yet. Run Actions → Build & Release Android APK on GitHub first.',
+    allToolsHeading: 'All Tools',
+    toolDownloadsDesc: 'Paste links, preview & download',
+    toolAiHubDesc: 'AI shortcuts & voice/doc tools',
+    toolNotesDesc: 'Quick Keep-style notes & lists',
+    toolVpnDesc: 'Protected tunnel & servers',
+    toolCheckUpdates: 'Check Updates',
+    toolCheckUpdatesDesc: 'Version & release notes',
+    toolSettingsDesc: 'Language, Light/Dark & repo',
+    updateDialogTitle: 'Update Available',
+    updateLater: 'Later',
+    updateReleaseNotes: 'Release Notes',
+    updateNoNotes: 'Includes performance improvements and bug fixes.',
   },
   bn: {
     appName: 'মাই হেলপার',
@@ -747,6 +775,8 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     aiBuiltInToolsHeading: 'বিল্ট-ইন AI স্টুডিও',
     aiLiveTranslateTitle: 'লাইভ অনুবাদ',
     aiLiveTranslateDesc: 'রিয়েল-টাইমে ৭০+ ভাষায় সরাসরি কথা বলে অনুবাদ শুনুন।',
+    aiVoiceStudioTitle: 'লাইভ অনুবাদ ও ট্রান্সক্রিপ্ট',
+    aiVoiceStudioDesc: 'উপরে লাইভ ভয়েস অনুবাদ এবং নিচে অডিও ট্রান্সক্রিপ্ট একসাথে।',
     aiAnalyzeDocsTitle: 'ডকুমেন্ট বিশ্লেষণ',
     aiAnalyzeDocsDesc: 'PDF, Word, Excel বা PowerPoint থেকে সারসংক্ষেপ, ডেটা ও প্রশ্নোত্তর পান।',
     aiTranscribeTitle: 'অডিও ট্রান্সক্রিপ্ট',
@@ -921,5 +951,17 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     githubInvalidRepo: 'সঠিক GitHub রিপোর নাম দিন, যেমন: username/my-helper',
     githubCheckFailed: 'এই মুহূর্তে GitHub থেকে তথ্য আনা যায়নি।',
     githubNoReleaseYet: 'এখনো কোনো APK Release তৈরি হয়নি। GitHub → Actions থেকে একবার বিল্ড চালু করুন।',
+    allToolsHeading: 'সব টুলস',
+    toolDownloadsDesc: 'লিংক পেস্ট ও ডাউনলোড',
+    toolAiHubDesc: 'AI শর্টকাট ও স্টুডিও',
+    toolNotesDesc: 'দ্রুত নোট ও চেকলিস্ট',
+    toolVpnDesc: 'নিরাপদ VPN ও সার্ভার',
+    toolCheckUpdates: 'আপডেট চেক',
+    toolCheckUpdatesDesc: 'ভার্সন ও রিলিজ নোটস',
+    toolSettingsDesc: 'ভাষা, লাইট/ডার্ক ও রিপো',
+    updateDialogTitle: 'নতুন আপডেট এসেছে',
+    updateLater: 'পরে',
+    updateReleaseNotes: 'রিলিজ নোটস (কী কী পরিবর্তন হয়েছে)',
+    updateNoNotes: 'নতুন উন্নতি ও বাগ ফিক্স যুক্ত হয়েছে।',
   },
 };

@@ -11,6 +11,14 @@ class VpnPreferences(context: Context) {
         get() = prefs.getString("selected_server_id", "").orEmpty()
         set(value) = prefs.edit().putString("selected_server_id", value).apply()
 
+    var autoFailover: Boolean
+        get() = prefs.getBoolean("auto_failover", true)
+        set(value) = prefs.edit().putBoolean("auto_failover", value).apply()
+
+    var favoriteServerIds: Set<String>
+        get() = prefs.getStringSet("favorite_server_ids", emptySet())?.toSet() ?: emptySet()
+        set(value) = prefs.edit().putStringSet("favorite_server_ids", value).apply()
+
     var dnsPreset: DnsPreset
         get() {
             val raw = prefs.getString("dns_preset", DnsPreset.SYSTEM.name).orEmpty()

@@ -1,121 +1,104 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ClipboardPaste, Image as ImageIcon, Menu, Settings, X } from 'lucide-react';
+import React from 'react';
 import {
-  DownloadItem,
-  DownloadQuality,
-  QUALITY_OPTIONS,
-} from '../../types/app';
-import { getQualityLabel, StringResources } from '../../i18n/strings';
-import { CircularDownloadButton } from '../../components/CircularDownloadButton';
+  Download,
+  Menu,
+  RefreshCw,
+  Settings,
+  Shield,
+  Sparkles,
+  StickyNote,
+} from 'lucide-react';
+import { TabId, WebAppItem } from '../../types/app';
+import { StringResources } from '../../i18n/strings';
 import { RobotAvatar } from '../../components/RobotAvatar';
-import { formatBytes, formatSpeed } from '../../utils/format';
+import { MyAppsSection } from '../myapps/MyAppsScreen';
 
 interface HomeScreenProps {
   strings: StringResources;
-  urlInput: string;
-  onUrlChange: (val: string) => void;
-  selectedQuality: DownloadQuality;
-  onQualityChange: (q: DownloadQuality) => void;
-  inputError: string | null;
-  sharedNotice: string | null;
-  onPaste: () => void;
-  onPrimaryAction: () => void;
-  featuredDownload: DownloadItem | null;
-  totalActiveSpeed: number;
-  activeCount: number;
-  queuedCount: number;
+  webApps: WebAppItem[];
+  activeDownloadsCount: number;
+  onAddApp: (name: string, url: string, color: string, iconUrl?: string) => void;
+  onUpdateApp: (id: string, name: string, url: string, color: string, iconUrl?: string) => void;
+  onDeleteApp: (id: string) => void;
+  onLaunchApp: (app: WebAppItem) => void;
+  onNavigateTab: (tab: TabId) => void;
+  onCheckUpdates: () => void;
   onOpenMenu: () => void;
   onOpenSettings: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   strings,
-  urlInput,
-  onUrlChange,
-  selectedQuality,
-  onQualityChange,
-  inputError,
-  sharedNotice,
-  onPaste,
-  onPrimaryAction,
-  featuredDownload,
-  totalActiveSpeed,
-  activeCount,
-  queuedCount,
+  webApps,
+  activeDownloadsCount,
+  onAddApp,
+  onUpdateApp,
+  onDeleteApp,
+  onLaunchApp,
+  onNavigateTab,
+  onCheckUpdates,
   onOpenMenu,
   onOpenSettings,
 }) => {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [videoInfo, setVideoInfo] = useState<{
-    url: string;
-    title: string;
-    sourcePlatform: string;
-    thumbnailUrl: string;
-  } | null>(null);
-
-  useEffect(() => {
-    const trimmed = urlInput.trim();
-    if (!/^https?:\/\//i.test(trimmed)) {
-      setVideoInfo(null);
-      return;
-    }
-    const timer = window.setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/video-info?url=${encodeURIComponent(trimmed)}`);
-        if (!res.ok) return;
-        const data = (await res.json()) as {
-          url: string;
-          title: string;
-          sourcePlatform: string;
-          thumbnailUrl: string;
-        };
-        setVideoInfo(data);
-      } catch {
-        setVideoInfo(null);
-      }
-    }, 550);
-    return () => window.clearTimeout(timer);
-  }, [urlInput]);
-
-  const orbMode: 'idle' | 'downloading' | 'paused' = featuredDownload
-    ? featuredDownload.status === 'downloading'
-      ? 'downloading'
-      : featuredDownload.status === 'paused'
-        ? 'paused'
-        : 'idle'
-    : 'idle';
-
-  const orbProgress =
-    featuredDownload && featuredDownload.totalBytes && featuredDownload.totalBytes > 0
-      ? featuredDownload.receivedBytes / featuredDownload.totalBytes
-      : featuredDownload && featuredDownload.status === 'downloading'
-        ? 0.28
-        : 0;
-
-  const orbLabel =
-    orbMode === 'downloading'
-      ? strings.downloadingBtn
-      : orbMode === 'paused'
-        ? strings.pausedBtn
-        : strings.downloadBtn;
-
-  const orbSublabel =
-    featuredDownload && (orbMode === 'downloading' || orbMode === 'paused')
-      ? featuredDownload.totalBytes && featuredDownload.totalBytes > 0
-        ? `${Math.round(orbProgress * 100)}%`
-        : formatBytes(featuredDownload.receivedBytes)
-      : selectedQuality !== 'best'
-        ? getQualityLabel(strings, selectedQuality)
-        : undefined;
+  const tools = [
+    {
+      id: 'downloads',
+      title: strings.navDownloads,
+      desc: strings.toolDownloadsDesc,
+      icon: Download,
+      accent: '#0E7490',
+      badge: activeDownloadsCount > 0 ? String(activeDownloadsCount) : undefined,
+      onClick: () => onNavigateTab('downloads'),
+    },
+    {
+      id: 'aihub',
+      title: strings.navAiHub,
+      desc: strings.toolAiHubDesc,
+      icon: Sparkles,
+      accent: '#4F46E5',
+      onClick: () => onNavigateTab('aihub'),
+    },
+    {
+      id: 'notebook',
+      title: strings.navNotebookShort,
+      desc: strings.toolNotesDesc,
+      icon: StickyNote,
+      accent: '#D97706',
+      onClick: () => onNavigateTab('notebook'),
+    },
+    {
+      id: 'vpn',
+      title: strings.navVpn,
+      desc: strings.toolVpnDesc,
+      icon: Shield,
+      accent: '#059669',
+      onClick: () => onNavigateTab('vpn'),
+    },
+    {
+      id: 'updates',
+      title: strings.toolCheckUpdates,
+      desc: strings.toolCheckUpdatesDesc,
+      icon: RefreshCw,
+      accent: '#0284C7',
+      onClick: onCheckUpdates,
+    },
+    {
+      id: 'settings',
+      title: strings.navSettings,
+      desc: strings.toolSettingsDesc,
+      icon: Settings,
+      accent: '#475569',
+      onClick: onOpenSettings,
+    },
+  ];
 
   return (
-    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-5 pb-36 animate-page-enter">
-      {/* Clean Header: Robot + Name on left, Settings + Hamburger Menu on right */}
+    <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-36 animate-page-enter">
       <header className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <RobotAvatar
             alt={strings.appName}
-            isWorking={activeCount > 0 || queuedCount > 0 || orbMode === 'downloading'}
+            isWorking={activeDownloadsCount > 0}
             className="w-11 h-11 rounded-2xl"
           />
           <h1 className="text-2xl sm:text-[26px] font-extrabold tracking-tight truncate">
@@ -127,11 +110,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <button
             type="button"
             onClick={onOpenSettings}
-            aria-label={strings.menuTools}
+            aria-label={strings.navSettings}
             className="min-h-[42px] px-3 rounded-2xl app-card border flex items-center gap-1.5 text-xs font-semibold soft-3d-card cursor-pointer helper-press whitespace-nowrap"
           >
             <Settings className="w-4 h-4 app-accent-text shrink-0" />
-            <span>{strings.menuTools}</span>
+            <span>{strings.navSettings}</span>
           </button>
           <button
             type="button"
@@ -144,171 +127,57 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       </header>
 
-      {/* Link Input */}
-      <form
-        className="mt-8 w-full"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (urlInput.trim()) {
-            onPrimaryAction();
-          } else {
-            inputRef.current?.focus();
-          }
-        }}
-      >
-        <label htmlFor="helper-link-input" className="sr-only">
-          {strings.homeLinkLabel}
-        </label>
-        <div className="flex items-center gap-2 rounded-3xl app-card border p-2 pl-4 soft-3d-card">
-          <input
-            ref={inputRef}
-            id="helper-link-input"
-            type="url"
-            inputMode="url"
-            value={urlInput}
-            onChange={(e) => onUrlChange(e.target.value)}
-            placeholder={strings.homeLinkPlaceholder}
-            className="flex-1 min-w-0 bg-transparent text-sm sm:text-[15px] placeholder:text-[var(--app-muted)] focus:outline-none py-2.5"
-          />
-          {urlInput && (
-            <button
-              type="button"
-              onClick={() => onUrlChange('')}
-              aria-label={strings.clear}
-              className="min-w-[40px] min-h-[40px] rounded-2xl flex items-center justify-center app-muted hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer helper-press shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onPaste}
-            className="min-h-[44px] px-4 rounded-2xl app-accent-soft text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer helper-press shrink-0 whitespace-nowrap"
-          >
-            <ClipboardPaste className="w-4 h-4" />
-            <span>{strings.paste}</span>
-          </button>
-        </div>
+      {/* Embedded My Apps */}
+      <div className="mt-6">
+        <MyAppsSection
+          strings={strings}
+          apps={webApps}
+          onAddApp={onAddApp}
+          onUpdateApp={onUpdateApp}
+          onDeleteApp={onDeleteApp}
+          onLaunchApp={onLaunchApp}
+        />
+      </div>
 
-        {inputError && (
-          <p className="mt-2.5 px-2 text-xs sm:text-sm font-medium text-rose-500">
-            {inputError}
-          </p>
-        )}
-        {!inputError && sharedNotice && (
-          <p className="mt-2.5 px-2 text-xs sm:text-sm font-medium app-accent-text">
-            {sharedNotice}
-          </p>
-        )}
-      </form>
-
-      {videoInfo && (
-        <div className="mt-3 rounded-2xl app-card border p-3 flex items-center gap-3 soft-3d-card">
-          {videoInfo.thumbnailUrl && (
-            <img
-              src={videoInfo.thumbnailUrl}
-              alt={videoInfo.title}
-              className="w-24 h-14 rounded-xl object-cover shrink-0 border border-[var(--app-border)]"
-            />
-          )}
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-bold app-accent-text">{videoInfo.sourcePlatform}</p>
-            <p className="text-xs sm:text-sm font-bold line-clamp-2">{videoInfo.title}</p>
-            {videoInfo.thumbnailUrl && (
-              <button
-                type="button"
-                onClick={() => {
-                  const link = document.createElement('a');
-                  link.href = `/api/download-proxy?url=${encodeURIComponent(videoInfo.thumbnailUrl)}`;
-                  link.download = `${videoInfo.title.slice(0, 60)} - thumbnail.jpg`;
-                  document.body.appendChild(link);
-                  link.click();
-                  link.remove();
-                }}
-                className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold app-accent-text cursor-pointer"
-              >
-                <ImageIcon className="w-3.5 h-3.5" />
-                <span>{strings.qualityThumbnail}</span>
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Quality Version Selector (Original / 8K / 4K / 1080p / 720p / 480p / Audio) */}
-      <div className="mt-4">
-        <div className="flex items-center justify-between px-1 mb-2">
-          <span className="text-xs font-bold app-muted">{strings.qualityLabel}</span>
-          {selectedQuality !== 'best' && (
-            <span className="text-[11px] font-mono tabular-nums app-accent-text font-semibold">
-              {getQualityLabel(strings, selectedQuality)}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-1.5 p-1 rounded-2xl app-card border overflow-x-auto soft-3d-card">
-          {QUALITY_OPTIONS.map((opt) => {
-            const active = selectedQuality === opt.id;
+      {/* All Tools Hub */}
+      <section className="mt-8">
+        <h2 className="text-base sm:text-lg font-extrabold tracking-tight px-0.5 mb-3">
+          {strings.allToolsHeading}
+        </h2>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {tools.map((tool) => {
+            const Icon = tool.icon;
             return (
               <button
-                key={opt.id}
+                key={tool.id}
                 type="button"
-                onClick={() => onQualityChange(opt.id)}
-                className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer helper-press ${
-                  active
-                    ? 'bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black shadow-sm'
-                    : 'app-muted hover:text-[var(--app-text)]'
-                }`}
+                onClick={tool.onClick}
+                className="text-left rounded-3xl app-card border p-4 soft-3d-card flex flex-col justify-between gap-3 cursor-pointer helper-press hover:border-[#147D83]/60 dark:hover:border-[#7FF0E8]/60"
               >
-                {getQualityLabel(strings, opt.id)}
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <div
+                    className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: `${tool.accent}24`, color: tool.accent }}
+                  >
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  {tool.badge && (
+                    <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-[11px] font-bold flex items-center justify-center tabular-nums">
+                      {tool.badge}
+                    </span>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-extrabold tracking-tight truncate">{tool.title}</div>
+                  <p className="mt-0.5 text-[11px] app-muted line-clamp-2 leading-snug">
+                    {tool.desc}
+                  </p>
+                </div>
               </button>
             );
           })}
         </div>
-        {selectedQuality !== 'best' && (
-          <p className="mt-2 px-1 text-[11px] leading-snug app-muted">
-            {selectedQuality === 'audio' ? strings.videoEngineNote : strings.imageResizeNote}
-          </p>
-        )}
-      </div>
-
-      {/* Hero Centerpiece: Large Circular 3D Download Button + Live Speed */}
-      <div className="mt-10 sm:mt-12 flex flex-col items-center">
-        <CircularDownloadButton
-          mode={orbMode}
-          progress={orbProgress}
-          label={orbLabel}
-          sublabel={orbSublabel}
-          onClick={onPrimaryAction}
-        />
-
-        <div className="mt-6 text-center">
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm">
-            <span className="app-muted">
-              {strings.liveSpeed}:{' '}
-              <strong className="font-mono tabular-nums font-bold text-[var(--app-text)]">
-                {activeCount > 0 ? formatSpeed(totalActiveSpeed) : strings.noActiveSpeed}
-              </strong>
-            </span>
-            {featuredDownload && (orbMode === 'downloading' || orbMode === 'paused') && (
-              <>
-                <span className="app-muted" aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums app-muted">
-                  {formatBytes(featuredDownload.receivedBytes)}
-                  {featuredDownload.totalBytes ? ` / ${formatBytes(featuredDownload.totalBytes)}` : ''}
-                </span>
-              </>
-            )}
-          </div>
-
-          <p className="mt-1.5 text-xs app-muted max-w-xs mx-auto truncate">
-            {featuredDownload && (orbMode === 'downloading' || orbMode === 'paused')
-              ? featuredDownload.fileName
-              : queuedCount > 0
-                ? `${queuedCount} ${strings.queuedCount}`
-                : strings.readyStatus}
-          </p>
-        </div>
-      </div>
+      </section>
     </div>
   );
 };

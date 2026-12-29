@@ -194,4 +194,38 @@
     <string name="note_checklist_toggle">Toggle checklist</string>
     <string name="note_copy">Copy</string>
     <string name="note_archive_toggle">Archive or unarchive</string>
+
+    <!-- VPN Quick Tile & Locations -->
+    <string name="vpn_tile_label">My Helper VPN</string>
+    <string name="vpn_tile_added">VPN tile added to notification bar!</string>
+    <string name="vpn_tile_hint">Pull down your notification bar, tap Edit (pencil icon), and drag &quot;My Helper VPN&quot; to Quick Settings.</string>
+    <string name="vpn_locations_title">Locations</string>
+    <string name="vpn_search_locations">Search countries or servers</string>
+    <string name="vpn_session_label">SESSION</string>
+    <string name="vpn_live_traffic">LIVE TRAFFIC</string>
+    <string name="vpn_ad_blocking">Ad blocking (AdGuard DNS)</string>
+    <string name="vpn_auto_failover">Auto-failover servers</string>
+    <string name="vpn_auto_failover_hint">Try the fastest verified relays if one times out</string>
+    <string name="vpn_add_tile_btn">Add Tile</string>
+
+    <!-- My Apps Pinned Shortcut -->
+    <string name="shortcut_unsupported">Home screen shortcuts are not supported by this launcher.</string>
+    <string name="shortcut_pinned_toast">%1$s added to home screen</string>
+
+    <!-- All Tools Home & Update Alerts -->
+    <string name="all_tools_heading">All Tools</string>
+    <string name="tool_downloads_desc">Paste links, preview &amp; download</string>
+    <string name="tool_ai_hub_desc">AI shortcuts &amp; studios</string>
+    <string name="tool_notes_desc">Quick Keep-style notes</string>
+    <string name="tool_vpn_desc">Protected tunnel &amp; servers</string>
+    <string name="tool_check_updates">Check Updates</string>
+    <string name="tool_check_updates_desc">Version &amp; release notes</string>
+    <string name="tool_settings_desc">Language, Dark/Light &amp; repo</string>
+    <string name="update_dialog_title">Update Available</string>
+    <string name="update_later">Later</string>
+    <string name="update_release_notes">Release Notes</string>
+    <string name="update_current_vs_new">Current v%1$s → New v%2$s</string>
+    <string name="update_notification_title">My Helper v%1$s Available</string>
+    <string name="update_no_notes">Includes performance improvements and bug fixes.</string>
+    <string name="github_repo_label">GitHub Repository (owner/repo)</string>
 </resources>

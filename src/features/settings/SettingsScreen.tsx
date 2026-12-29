@@ -29,17 +29,13 @@ import {
 import { getQualityLabel, StringResources } from '../../i18n/strings';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { isOnCellularNetwork } from '../../utils/format';
+import {
+  checkGithubUpdate,
+  DEFAULT_GITHUB_REPO,
+  parseGithubRepo,
+  ReleaseUpdateInfo,
+} from '../../utils/appUpdate';
 import { loadGithubRepo, saveGithubRepo } from '../../utils/storage';
-
-function parseGithubRepo(input: string): string | null {
-  const cleaned = input.trim().replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
-  const parts = cleaned.split('/');
-  if (parts.length < 2) return null;
-  const owner = parts[0];
-  const repo = parts[1];
-  if (!/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repo)) return null;
-  return `${owner}/${repo}`;
-}
 
 interface SettingsScreenProps {
   strings: StringResources;
@@ -75,13 +71,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [folderDraft, setFolderDraft] = useState(settings.downloadFolder);
   const [zipLoading, setZipLoading] = useState(false);
   const [zipError, setZipError] = useState<string | null>(null);
-  const [repoInput, setRepoInput] = useState(() => loadGithubRepo());
-  const [savedRepo, setSavedRepo] = useState(() => loadGithubRepo());
+  const [repoInput, setRepoInput] = useState(() => loadGithubRepo() || DEFAULT_GITHUB_REPO);
+  const [savedRepo, setSavedRepo] = useState(() => loadGithubRepo() || DEFAULT_GITHUB_REPO);
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<ReleaseUpdateInfo | null>(null);
   const [latestApkUrl, setLatestApkUrl] = useState<string | null>(() => {
-    const initial = loadGithubRepo();
-    return initial ? `https://github.com/${initial}/releases/latest/download/MyHelper-latest.apk` : null;
+    const initial = loadGithubRepo() || DEFAULT_GITHUB_REPO;
+    return `https://github.com/${initial}/releases/latest/download/MyHelper-latest.apk`;
   });
 
   const networkInfo = isOnCellularNetwork();
@@ -97,33 +94,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     setRepoInput(parsed);
     setUpdateChecking(true);
     setUpdateStatus(null);
+    setUpdateInfo(null);
     try {
-      const res = await fetch(`https://api.github.com/repos/${parsed}/releases/latest`, {
-        headers: { Accept: 'application/vnd.github+json' },
-      });
-      if (res.status === 404) {
+      const res = await checkGithubUpdate(parsed, strings.versionValue);
+      if (res.status === 'no_release') {
         setUpdateStatus(strings.githubNoReleaseYet);
         setLatestApkUrl(`https://github.com/${parsed}/releases`);
         return;
       }
-      if (!res.ok) throw new Error('GitHub error');
-      const data = await res.json();
-      const tag = typeof data?.tag_name === 'string' ? data.tag_name : '';
-      let apkUrl = `https://github.com/${parsed}/releases/latest/download/MyHelper-latest.apk`;
-      if (Array.isArray(data?.assets)) {
-        const latestAsset = data.assets.find((a: { name?: string; browser_download_url?: string }) => a?.name === 'MyHelper-latest.apk');
-        const anyApk = data.assets.find((a: { name?: string; browser_download_url?: string }) => typeof a?.name === 'string' && a.name.endsWith('.apk'));
-        const chosen = latestAsset || anyApk;
-        if (chosen && typeof chosen.browser_download_url === 'string' && chosen.browser_download_url.startsWith('https://')) {
-          apkUrl = chosen.browser_download_url;
-        }
-      }
-      setLatestApkUrl(apkUrl);
-      const cleanTag = tag.replace(/^v/i, '');
+      setUpdateInfo(res.info);
+      setLatestApkUrl(res.info.apkUrl);
       setUpdateStatus(
-        cleanTag && cleanTag !== strings.versionValue
-          ? `${strings.githubUpdateFound}: ${tag}`
-          : `${strings.githubUpToDate}${tag ? ` (${tag})` : ''}`
+        res.info.isUpdateAvailable
+          ? `${strings.githubUpdateFound}: v${strings.versionValue} → v${res.info.versionName}`
+          : `${strings.githubUpToDate} (v${res.info.versionName})`
       );
     } catch {
       setUpdateStatus(strings.githubCheckFailed);
@@ -271,7 +255,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <div className="flex items-center gap-1 p-1 rounded-2xl app-surface-bg border border-[var(--app-border)] shrink-0">
                 {(
                   [
-                    { id: 'system', label: strings.themeSystem },
                     { id: 'light', label: strings.themeLight },
                     { id: 'dark', label: strings.themeDark },
                   ] as Array<{ id: ThemeMode; label: string }>
@@ -522,6 +505,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
               {updateStatus && (
                 <p className="text-xs font-semibold app-accent-text">{updateStatus}</p>
+              )}
+
+              {updateInfo && (
+                <div className="rounded-2xl app-surface-bg border border-[var(--app-border)] p-3.5 space-y-1.5">
+                  <div className="text-xs font-extrabold app-accent-text font-mono">
+                    v{strings.versionValue} → v{updateInfo.versionName}
+                  </div>
+                  <div className="text-[11px] font-bold app-muted">
+                    {strings.updateReleaseNotes}
+                  </div>
+                  <p className="text-xs whitespace-pre-wrap leading-relaxed max-h-40 overflow-y-auto">
+                    {updateInfo.releaseNotes || strings.updateNoNotes}
+                  </p>
+                </div>
               )}
 
               <div className="flex flex-wrap items-center gap-2 pt-1">

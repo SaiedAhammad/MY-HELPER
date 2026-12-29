@@ -2,8 +2,6 @@ package com.myhelper.app.feature.settings
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.provider.Settings
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.widget.Toast
@@ -39,10 +37,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +58,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import androidx.core.os.LocaleListCompat
 import coil.compose.AsyncImage
 import com.myhelper.app.BuildConfig
@@ -70,12 +69,6 @@ import com.myhelper.app.feature.downloads.YtDlpEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
-import java.util.concurrent.TimeUnit
 
 @Composable
 fun SettingsScreen(
@@ -91,14 +84,9 @@ fun SettingsScreen(
     var signingIn by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
 
+    var repoDraft by remember(settings.githubRepo) { mutableStateOf(AppUpdateChecker.resolveRepo(settings.githubRepo)) }
+    var releaseInfo by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
-    var latestApkUrl by remember {
-        mutableStateOf(
-            if (BuildConfig.GITHUB_REPO.isNotBlank()) {
-                "https://github.com/${BuildConfig.GITHUB_REPO}/releases/latest/download/MyHelper-latest.apk"
-            } else ""
-        )
-    }
     var checkingUpdate by remember { mutableStateOf(false) }
     var downloadingApk by remember { mutableStateOf(false) }
     var apkProgress by remember { mutableIntStateOf(0) }
@@ -111,29 +99,14 @@ fun SettingsScreen(
     val checkingLabel = stringResource(R.string.update_checking)
     val upToDateLabel = stringResource(R.string.update_up_to_date)
     val updateAvailableLabel = stringResource(R.string.update_available)
-    val repoMissingLabel = stringResource(R.string.update_repo_missing)
     val checkFailedLabel = stringResource(R.string.update_check_failed)
 
-    fun installDownloadedApk(apkFile: File) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-            val permIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")
-            )
-            runCatching { context.startActivity(permIntent) }
-            Toast.makeText(context, R.string.update_allow_install_perm, Toast.LENGTH_LONG).show()
-            return
-        }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching { context.startActivity(installIntent) }
-            .onFailure {
-                Toast.makeText(context, R.string.update_install_failed, Toast.LENGTH_LONG).show()
-            }
+    LaunchedEffect(settings.githubRepo) {
+        repoDraft = AppUpdateChecker.resolveRepo(settings.githubRepo)
     }
+
+    val effectiveApkUrl = releaseInfo?.apkUrl
+        ?: "https://github.com/${AppUpdateChecker.resolveRepo(repoDraft)}/releases/latest/download/MyHelper-latest.apk"
 
     Column(
         modifier = Modifier
@@ -304,7 +277,6 @@ fun SettingsScreen(
             Text(stringResource(R.string.theme), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
-                    "system" to R.string.theme_system,
                     "light" to R.string.theme_light,
                     "dark" to R.string.theme_dark
                 ).forEach { (key, res) ->
@@ -413,7 +385,7 @@ fun SettingsScreen(
 
         SectionCard(title = stringResource(R.string.section_about)) {
             Text(stringResource(R.string.app_name), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-            Text("v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Text("v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Text(stringResource(R.string.local_only_note), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             Text(stringResource(R.string.vpn_attribution_note), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
 
@@ -422,9 +394,48 @@ fun SettingsScreen(
             Text(stringResource(R.string.github_updates_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             Text(stringResource(R.string.update_keystore_note), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
 
+            OutlinedTextField(
+                value = repoDraft,
+                onValueChange = { repoDraft = it },
+                label = { Text(stringResource(R.string.github_repo_label)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
             if (updateStatus != null) {
-                Text(updateStatus!!, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(updateStatus!!, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
+
+            releaseInfo?.let { info ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.update_current_vs_new, BuildConfig.VERSION_NAME, info.versionName),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = stringResource(R.string.update_release_notes),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = info.releaseNotes.ifBlank { stringResource(R.string.update_no_notes) },
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
             if (downloadingApk) {
                 LinearProgressIndicator(
                     progress = { (apkProgress / 100f).coerceIn(0f, 1f) },
@@ -437,53 +448,24 @@ fun SettingsScreen(
                 Button(
                     enabled = !checkingUpdate && !downloadingApk,
                     onClick = {
-                        val repo = BuildConfig.GITHUB_REPO.trim()
-                        if (repo.isBlank()) {
-                            updateStatus = repoMissingLabel
-                            return@Button
-                        }
+                        val normalized = AppUpdateChecker.resolveRepo(repoDraft)
+                        repoDraft = normalized
                         checkingUpdate = true
                         updateStatus = checkingLabel
                         scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    val client = OkHttpClient()
-                                    val req = Request.Builder()
-                                        .url("https://api.github.com/repos/$repo/releases/latest")
-                                        .header("Accept", "application/vnd.github+json")
-                                        .build()
-                                    client.newCall(req).execute().use { res ->
-                                        if (!res.isSuccessful) error("HTTP ${res.code}")
-                                        val body = res.body?.string().orEmpty()
-                                        val json = JSONObject(body)
-                                        val tag = json.optString("tag_name", "").removePrefix("v")
-                                        val assets = json.optJSONArray("assets")
-                                        var apkUrl = "https://github.com/$repo/releases/latest/download/MyHelper-latest.apk"
-                                        if (assets != null) {
-                                            for (i in 0 until assets.length()) {
-                                                val asset = assets.getJSONObject(i)
-                                                val name = asset.optString("name", "")
-                                                val url = asset.optString("browser_download_url", "")
-                                                if (name.endsWith(".apk") && url.startsWith("https://")) {
-                                                    apkUrl = url
-                                                    if (name == "MyHelper-latest.apk") break
-                                                }
-                                            }
-                                        }
-                                        tag to apkUrl
-                                    }
-                                }
-                            }
+                            store.setGithubRepo(normalized)
+                            val result = AppUpdateChecker.check(normalized)
                             checkingUpdate = false
-                            result.onSuccess { (tag, url) ->
-                                latestApkUrl = url
-                                updateStatus = if (tag.isNotBlank() && tag != BuildConfig.VERSION_NAME) {
-                                    "$updateAvailableLabel (v$tag)"
+                            result.onSuccess { info ->
+                                releaseInfo = info
+                                updateStatus = if (info.isUpdateAvailable) {
+                                    AppUpdateChecker.postUpdateNotification(context, info)
+                                    "$updateAvailableLabel (v${info.versionName})"
                                 } else {
-                                    "$upToDateLabel (v${BuildConfig.VERSION_NAME})"
+                                    "$upToDateLabel (v${info.versionName})"
                                 }
-                            }.onFailure {
-                                updateStatus = checkFailedLabel
+                            }.onFailure { err ->
+                                updateStatus = err.message ?: checkFailedLabel
                             }
                         }
                     }
@@ -491,62 +473,28 @@ fun SettingsScreen(
                     Text(stringResource(R.string.check_updates))
                 }
 
-                if (latestApkUrl.isNotBlank()) {
-                    OutlinedButton(
-                        enabled = !downloadingApk,
-                        onClick = {
-                            downloadingApk = true
-                            apkProgress = 0
-                            scope.launch {
-                                val res = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val client = OkHttpClient.Builder()
-                                            .connectTimeout(20, TimeUnit.SECONDS)
-                                            .readTimeout(60, TimeUnit.SECONDS)
-                                            .followRedirects(true)
-                                            .build()
-                                        val req = Request.Builder().url(latestApkUrl).build()
-                                        val apkFile = File(context.cacheDir, "updates/MyHelper-update.apk").apply {
-                                            parentFile?.mkdirs()
-                                        }
-                                        client.newCall(req).execute().use { resp ->
-                                            if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                                            val body = resp.body ?: error("Empty APK")
-                                            val contentType = body.contentType()?.toString().orEmpty()
-                                            if (contentType.contains("text/html")) error("Sign in to GitHub in browser to download from a private repo.")
-                                            val total = body.contentLength()
-                                            var received = 0L
-                                            body.byteStream().use { input ->
-                                                FileOutputStream(apkFile).use { out ->
-                                                    val buf = ByteArray(16 * 1024)
-                                                    while (true) {
-                                                        val read = input.read(buf)
-                                                        if (read == -1) break
-                                                        out.write(buf, 0, read)
-                                                        received += read
-                                                        if (total > 0L) {
-                                                            apkProgress = ((received * 100L) / total).toInt().coerceIn(0, 100)
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        apkFile
-                                    }
+                OutlinedButton(
+                    enabled = !downloadingApk,
+                    onClick = {
+                        downloadingApk = true
+                        apkProgress = 0
+                        scope.launch {
+                            val res = AppUpdateChecker.downloadApk(context, effectiveApkUrl) { pct ->
+                                apkProgress = pct
+                            }
+                            downloadingApk = false
+                            res.onSuccess { file ->
+                                AppUpdateChecker.installDownloadedApk(context, file)
+                            }.onFailure {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(effectiveApkUrl)))
                                 }
-                                downloadingApk = false
-                                res.onSuccess { file ->
-                                    installDownloadedApk(file)
-                                }.onFailure {
-                                    // Private repo fallback: open direct release link in browser
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(latestApkUrl))) }
-                                    Toast.makeText(context, it.message ?: "Opening browser download…", Toast.LENGTH_LONG).show()
-                                }
+                                Toast.makeText(context, it.message ?: "Opening browser download…", Toast.LENGTH_LONG).show()
                             }
                         }
-                    ) {
-                        Text(stringResource(R.string.install_update_btn), fontWeight = FontWeight.Bold)
                     }
+                ) {
+                    Text(stringResource(R.string.install_update_btn), fontWeight = FontWeight.Bold)
                 }
             }
         }

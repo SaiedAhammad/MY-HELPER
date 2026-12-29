@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, Home, LayoutGrid, Shield, Sparkles, StickyNote } from 'lucide-react';
+import { Download, Home, Shield, Sparkles, StickyNote } from 'lucide-react';
 import { TabId } from '../types/app';
 import { StringResources } from '../i18n/strings';
 
@@ -44,12 +44,6 @@ export const FloatingPillBottomBar: React.FC<FloatingPillBottomBarProps> = ({
       activeIcon: <StickyNote className="w-[21px] h-[21px]" strokeWidth={2.1} fill="currentColor" />,
     },
     {
-      id: 'myapps',
-      label: strings.navMyApps,
-      icon: <LayoutGrid className="w-[21px] h-[21px]" strokeWidth={1.8} />,
-      activeIcon: <LayoutGrid className="w-[21px] h-[21px]" strokeWidth={2.1} fill="currentColor" />,
-    },
-    {
       id: 'vpn',
       label: strings.navVpn,
       icon: <Shield className="w-[21px] h-[21px]" strokeWidth={1.8} />,
@@ -67,7 +61,7 @@ export const FloatingPillBottomBar: React.FC<FloatingPillBottomBarProps> = ({
     <div className="fixed bottom-0 inset-x-0 z-40 pointer-events-none flex justify-center pb-safe-nav px-2">
       <nav
         aria-label="Primary navigation"
-        className="pointer-events-auto w-[96%] min-w-[300px] max-w-[490px] h-[72px] rounded-full transparent-pill-dock grid grid-cols-6 items-center px-1"
+        className="pointer-events-auto w-[96%] min-w-[300px] max-w-[440px] h-[72px] rounded-full transparent-pill-dock grid grid-cols-5 items-center px-1.5"
       >
         {items.map((item) => {
           const isSelected = activeTab === item.id;

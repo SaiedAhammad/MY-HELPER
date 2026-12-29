@@ -1,7 +1,5 @@
 package com.myhelper.app.feature.myapps
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,13 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -40,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,16 +49,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
-import androidx.core.graphics.drawable.IconCompat
 import coil.compose.SubcomposeAsyncImage
-import com.myhelper.app.MainActivity
 import com.myhelper.app.R
 import com.myhelper.app.core.data.WebAppEntity
+import kotlinx.coroutines.launch
 import java.util.UUID
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MyAppsScreen(
     apps: List<WebAppEntity>,
@@ -71,18 +64,12 @@ fun MyAppsScreen(
     onOpenMenu: () -> Unit,
     openAddDialogInitially: Boolean = false
 ) {
-    val context = LocalContext.current
-    var showDialog by remember { mutableStateOf(openAddDialogInitially) }
-    var editing by remember { mutableStateOf<WebAppEntity?>(null) }
-    var nameInput by remember { mutableStateOf("") }
-    var urlInput by remember { mutableStateOf("") }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
             .padding(horizontal = 20.dp)
-            .padding(top = 14.dp)
+            .padding(top = 14.dp, bottom = 148.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -96,50 +83,83 @@ fun MyAppsScreen(
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.weight(1f)
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            IconButton(
+                onClick = onOpenMenu,
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
             ) {
-                Button(
-                    onClick = {
-                        editing = null
-                        nameInput = ""
-                        urlInput = ""
-                        showDialog = true
-                    },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.tool_add_app), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-                IconButton(
-                    onClick = onOpenMenu,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-                ) {
-                    Icon(
-                        Icons.Rounded.Menu,
-                        contentDescription = stringResource(R.string.menu_title),
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+                Icon(
+                    Icons.Rounded.Menu,
+                    contentDescription = stringResource(R.string.menu_title),
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
+        Spacer(Modifier.height(14.dp))
+        MyAppsSection(
+            apps = apps,
+            onAddOrUpdate = onAddOrUpdate,
+            onDelete = onDelete,
+            onLaunch = onLaunch,
+            openAddDialogInitially = openAddDialogInitially
+        )
+    }
+}
 
-        Spacer(Modifier.height(18.dp))
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun MyAppsSection(
+    apps: List<WebAppEntity>,
+    onAddOrUpdate: (WebAppEntity) -> Unit,
+    onDelete: (String) -> Unit,
+    onLaunch: (WebAppEntity) -> Unit,
+    openAddDialogInitially: Boolean = false
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showDialog by remember { mutableStateOf(openAddDialogInitially) }
+    var editing by remember { mutableStateOf<WebAppEntity?>(null) }
+    var nameInput by remember { mutableStateOf("") }
+    var urlInput by remember { mutableStateOf("") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.nav_my_apps),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Button(
+                onClick = {
+                    editing = null
+                    nameInput = ""
+                    urlInput = ""
+                    showDialog = true
+                },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.tool_add_app), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
 
         if (apps.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(22.dp))
                     .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp))
-                    .padding(28.dp),
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(22.dp))
+                    .padding(22.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -147,131 +167,142 @@ fun MyAppsScreen(
                         stringResource(R.string.empty_apps_title),
                         color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp
+                        fontSize = 15.sp
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Text(stringResource(R.string.empty_apps_body), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(R.string.empty_apps_body),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp
+                    )
                 }
             }
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 148.dp)
-            ) {
-                items(apps, key = { it.id }) { app ->
-                    var menuExpanded by remember { mutableStateOf(false) }
-                    val host = runCatching {
-                        Uri.parse(app.url).host?.removePrefix("www.").orEmpty()
-                    }.getOrDefault("")
-                    val logoUrl = if (host.isNotBlank()) {
-                        "https://www.google.com/s2/favicons?domain=${Uri.encode(host)}&sz=128"
-                    } else ""
+            val rows = apps.chunked(3)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                rows.forEach { rowApps ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowApps.forEach { app ->
+                            var menuExpanded by remember { mutableStateOf(false) }
+                            val logoUrl = ShortcutIconHelper.primaryFaviconUrl(app.url)
 
-                    Box {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(22.dp))
-                                .combinedClickable(
-                                    onClick = { onLaunch(app) },
-                                    onLongClick = { menuExpanded = true }
-                                )
-                                .padding(12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(if (logoUrl.isNotBlank()) Color.White else Color(app.colorHex))
-                                    .border(1.dp, Color(0x14000000), RoundedCornerShape(18.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (logoUrl.isNotBlank()) {
-                                    SubcomposeAsyncImage(
-                                        model = logoUrl,
-                                        contentDescription = app.name,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(8.dp),
-                                        error = {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .background(Color(app.colorHex)),
-                                                contentAlignment = Alignment.Center
-                                            ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(22.dp))
+                                        .combinedClickable(
+                                            onClick = { onLaunch(app) },
+                                            onLongClick = { menuExpanded = true }
+                                        )
+                                        .padding(10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(modifier = Modifier.fillMaxWidth()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(52.dp)
+                                                .align(Alignment.Center)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(if (logoUrl.isNotBlank()) Color.White else Color(app.colorHex))
+                                                .border(1.dp, Color(0x14000000), RoundedCornerShape(16.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (logoUrl.isNotBlank()) {
+                                                SubcomposeAsyncImage(
+                                                    model = logoUrl,
+                                                    contentDescription = app.name,
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .padding(7.dp),
+                                                    error = {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxSize()
+                                                                .background(Color(app.colorHex)),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text(
+                                                                text = app.name.take(1).uppercase(),
+                                                                color = Color.White,
+                                                                fontSize = 20.sp,
+                                                                fontWeight = FontWeight.ExtraBold
+                                                            )
+                                                        }
+                                                    }
+                                                )
+                                            } else {
                                                 Text(
                                                     text = app.name.take(1).uppercase(),
                                                     color = Color.White,
-                                                    fontSize = 22.sp,
+                                                    fontSize = 20.sp,
                                                     fontWeight = FontWeight.ExtraBold
                                                 )
                                             }
                                         }
-                                    )
-                                } else {
+                                        IconButton(
+                                            onClick = { menuExpanded = true },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(22.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.MoreVert,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
                                     Text(
-                                        text = app.name.take(1).uppercase(),
-                                        color = Color.White,
-                                        fontSize = 22.sp,
-                                        fontWeight = FontWeight.ExtraBold
+                                        app.name,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.edit)) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            editing = app
+                                            nameInput = app.name
+                                            urlInput = app.url
+                                            showDialog = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.add_to_home_screen)) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            scope.launch {
+                                                ShortcutIconHelper.pinAppWithRealIcon(context, app)
+                                            }
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.delete)) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onDelete(app.id)
+                                        }
                                     )
                                 }
                             }
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                app.name,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
-
-                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.edit)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    editing = app
-                                    nameInput = app.name
-                                    urlInput = app.url
-                                    showDialog = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.add_to_home_screen)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    if (ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
-                                        val shortcutIntent = Intent(context, MainActivity::class.java).apply {
-                                            action = Intent.ACTION_VIEW
-                                            putExtra("open_web_app_url", app.url)
-                                            putExtra("open_web_app_name", app.name)
-                                        }
-                                        val shortcut = ShortcutInfoCompat.Builder(context, "webapp_${app.id}")
-                                            .setShortLabel(app.name)
-                                            .setIcon(IconCompat.createWithResource(context, R.drawable.robot_helper))
-                                            .setIntent(shortcutIntent)
-                                            .build()
-                                        ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
-                                    }
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.delete)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDelete(app.id)
-                                }
-                            )
+                        repeat((3 - rowApps.size).coerceAtLeast(0)) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }

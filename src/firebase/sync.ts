@@ -103,9 +103,9 @@ export async function ensureUserProfile(
       return {
         language: data.language === 'bn' ? 'bn' : 'en',
         themeMode:
-          data.themeMode === 'light' || data.themeMode === 'dark' || data.themeMode === 'system'
+          data.themeMode === 'light' || data.themeMode === 'dark'
             ? data.themeMode
-            : DEFAULT_SETTINGS.themeMode,
+            : 'dark',
         downloadFolder:
           typeof data.downloadFolder === 'string' && data.downloadFolder.trim()
             ? data.downloadFolder.slice(0, 120)

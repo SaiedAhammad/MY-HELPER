@@ -1,6 +1,5 @@
 package com.myhelper.app.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -16,15 +15,12 @@ val BrandPurple = Color(0xFF22103F)
 val AccentCyan = Color(0xFF7FF0E8)
 val AccentTeal = Color(0xFF147D83)
 
-// System mode dark keeps the original deep navy-blue look
-val SystemDarkBg = Color(0xFF0C1230)
-val SystemDarkCard = Color(0xFF17204A)
-val SystemDarkSecondary = Color(0xFF9FB0D4)
-
-// Explicit Dark mode is TRUE BLACK OLED with pure white text
-val TrueBlackBg = Color(0xFF000000)
-val TrueBlackCard = Color(0xFF0E0E0E)
-val TrueBlackSecondary = Color(0xFFA3A3A3)
+// Refined High-Contrast Slate-Obsidian Dark Palette (replaces dull flat #000000)
+val DarkBg = Color(0xFF090E1A)
+val DarkCard = Color(0xFF121A2C)
+val DarkElevated = Color(0xFF1B253D)
+val DarkTextPrimary = Color(0xFFF8FAFC)
+val DarkTextSecondary = Color(0xFF94A3B8)
 
 val LightBackground = Color(0xFFF2F8FA)
 val LightCard = Color(0xFFFFFFFF)
@@ -34,27 +30,16 @@ val BrandGradient = Brush.linearGradient(
     colors = listOf(BrandTeal, BrandNavy, BrandPurple)
 )
 
-private val TrueBlackColors = darkColorScheme(
+private val RefinedDarkColors = darkColorScheme(
     primary = AccentCyan,
-    onPrimary = Color.Black,
+    onPrimary = Color(0xFF061018),
     secondary = BrandTeal,
-    background = TrueBlackBg,
-    onBackground = Color.White,
-    surface = TrueBlackCard,
-    onSurface = Color.White,
-    onSurfaceVariant = TrueBlackSecondary,
-    outline = Color(0x26FFFFFF)
-)
-
-private val SystemDarkColors = darkColorScheme(
-    primary = AccentCyan,
-    onPrimary = SystemDarkBg,
-    secondary = BrandTeal,
-    background = SystemDarkBg,
-    onBackground = Color.White,
-    surface = SystemDarkCard,
-    onSurface = Color.White,
-    onSurfaceVariant = SystemDarkSecondary,
+    background = DarkBg,
+    onBackground = DarkTextPrimary,
+    surface = DarkCard,
+    onSurface = DarkTextPrimary,
+    surfaceVariant = DarkElevated,
+    onSurfaceVariant = DarkTextSecondary,
     outline = Color(0x28FFFFFF)
 )
 
@@ -72,14 +57,10 @@ private val LightColors = lightColorScheme(
 
 @Composable
 fun MyHelperTheme(
-    themeMode: String = "system",
+    themeMode: String = "dark",
     content: @Composable () -> Unit
 ) {
-    val scheme = when (themeMode) {
-        "dark" -> TrueBlackColors
-        "light" -> LightColors
-        else -> if (isSystemInDarkTheme()) SystemDarkColors else LightColors
-    }
+    val scheme = if (themeMode == "light") LightColors else RefinedDarkColors
 
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(

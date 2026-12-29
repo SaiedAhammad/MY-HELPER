@@ -115,9 +115,9 @@ export function loadSettings(): AppSettings {
     return {
       language: parsed.language === 'bn' ? 'bn' : 'en',
       themeMode:
-        parsed.themeMode === 'light' || parsed.themeMode === 'dark' || parsed.themeMode === 'system'
+        parsed.themeMode === 'light' || parsed.themeMode === 'dark'
           ? parsed.themeMode
-          : DEFAULT_SETTINGS.themeMode,
+          : 'dark',
       downloadFolder:
         typeof parsed.downloadFolder === 'string' && parsed.downloadFolder.trim()
           ? parsed.downloadFolder.trim()
@@ -232,9 +232,9 @@ const GITHUB_REPO_KEY = 'myhelper_github_repo_v1';
 
 export function loadGithubRepo(): string {
   try {
-    return localStorage.getItem(GITHUB_REPO_KEY) || '';
+    return localStorage.getItem(GITHUB_REPO_KEY)?.trim() || 'SaiedAhammad/MY-HELPER';
   } catch {
-    return '';
+    return 'SaiedAhammad/MY-HELPER';
   }
 }
 

@@ -24,13 +24,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.StickyNote2
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.StickyNote2
@@ -63,7 +61,6 @@ enum class HelperTab(
     Downloads(R.string.nav_downloads, Icons.Filled.Download, Icons.Outlined.Download),
     AiHub(R.string.nav_ai_hub, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
     Notebook(R.string.nav_notebook_short, Icons.Filled.StickyNote2, Icons.Outlined.StickyNote2),
-    MyApps(R.string.nav_my_apps, Icons.Filled.GridView, Icons.Outlined.GridView),
     Vpn(R.string.nav_vpn, Icons.Filled.Shield, Icons.Outlined.Shield)
 }
 
