@@ -131,9 +131,7 @@ fun AnimatedRobotBadge(
                 label = "robotPoseCrossfade"
             ) { working ->
                 Image(
-                    painter = painterResource(
-                        if (working) R.drawable.robot_helper_working else R.drawable.robot_helper
-                    ),
+                    painter = painterResource(R.drawable.app_icon_m),
                     contentDescription = contentDescription,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

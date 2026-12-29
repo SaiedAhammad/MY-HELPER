@@ -50,33 +50,38 @@ export async function checkGithubUpdate(
 ): Promise<{ status: 'ok'; info: ReleaseUpdateInfo } | { status: 'no_release'; repo: string }> {
   const repo = parseGithubRepo(repoInput) || DEFAULT_GITHUB_REPO;
 
-  let releaseData: {
+  type GithubReleasePayload = {
     tag_name?: string;
     name?: string;
     body?: string;
     html_url?: string;
+    draft?: boolean;
     assets?: Array<{ name?: string; browser_download_url?: string }>;
-  } | null = null;
+  };
+
+  let releaseData: GithubReleasePayload | null = null;
 
   const latestRes = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+    cache: 'no-store',
     headers: { Accept: 'application/vnd.github+json' },
   });
 
-  if (latestRes.status === 404) {
-    const listRes = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=1`, {
+  if (latestRes.status === 404 || !latestRes.ok) {
+    const listRes = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=5`, {
+      cache: 'no-store',
       headers: { Accept: 'application/vnd.github+json' },
     });
     if (listRes.ok) {
-      const list = (await listRes.json()) as Array<typeof releaseData>;
-      if (Array.isArray(list) && list.length > 0 && list[0]) {
-        releaseData = list[0];
+      const list = (await listRes.json()) as GithubReleasePayload[];
+      if (Array.isArray(list) && list.length > 0) {
+        releaseData = list.find((r) => !r.draft && !r.tag_name?.includes('draft')) || list[0];
       }
+    } else if (latestRes.status !== 404) {
+      throw new Error(`HTTP ${latestRes.status}`);
     }
     if (!releaseData) {
       return { status: 'no_release', repo };
     }
-  } else if (!latestRes.ok) {
-    throw new Error(`HTTP ${latestRes.status}`);
   } else {
     releaseData = await latestRes.json();
   }

@@ -98,7 +98,7 @@ object AppUpdateChecker {
         runCatching {
             val repo = resolveRepo(repoOverride)
             val latestJson = fetchReleaseJson("https://api.github.com/repos/$repo/releases/latest")
-                ?: fetchFirstFromList("https://api.github.com/repos/$repo/releases?per_page=1")
+                ?: fetchFirstFromList("https://api.github.com/repos/$repo/releases?per_page=5")
                 ?: error("No release found yet for $repo")
 
             val tagName = latestJson.optString("tag_name", "").trim()
@@ -142,6 +142,7 @@ object AppUpdateChecker {
         val req = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.github+json")
+            .header("Cache-Control", "no-cache")
             .header("User-Agent", "MyHelper-Android/${BuildConfig.VERSION_NAME}")
             .build()
         return httpClient.newCall(req).execute().use { res ->
@@ -156,13 +157,18 @@ object AppUpdateChecker {
         val req = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.github+json")
+            .header("Cache-Control", "no-cache")
             .header("User-Agent", "MyHelper-Android/${BuildConfig.VERSION_NAME}")
             .build()
         return httpClient.newCall(req).execute().use { res ->
             if (!res.isSuccessful) return@use null
             val body = res.body?.string().orEmpty()
             val arr = JSONArray(body)
-            if (arr.length() > 0) arr.getJSONObject(0) else null
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                if (!item.optBoolean("draft", false)) return@use item
+            }
+            if (arr.length() > 0) arr.optJSONObject(0) else null
         }
     }
 

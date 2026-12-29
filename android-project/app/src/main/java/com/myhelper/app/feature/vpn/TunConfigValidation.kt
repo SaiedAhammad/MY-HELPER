@@ -32,7 +32,7 @@ internal object TunConfigValidation {
 
     fun sanitizeSessionName(name: String): String {
         val trimmed = name.trim()
-        if (trimmed.isEmpty()) return "My Helper VPN"
+        if (trimmed.isEmpty()) return "VPN"
         return trimmed.take(80)
     }
 

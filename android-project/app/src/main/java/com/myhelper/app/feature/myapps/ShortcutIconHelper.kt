@@ -26,9 +26,10 @@ import java.util.concurrent.TimeUnit
 
 object ShortcutIconHelper {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
+        .connectTimeout(7, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
         .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     fun primaryFaviconUrl(siteUrl: String): String {
@@ -36,7 +37,7 @@ object ShortcutIconHelper {
             Uri.parse(siteUrl).host?.removePrefix("www.").orEmpty()
         }.getOrDefault("")
         if (host.isBlank()) return ""
-        return "https://www.google.com/s2/favicons?domain=${Uri.encode(host)}&sz=192"
+        return "https://www.google.com/s2/favicons?domain=${Uri.encode(host)}&sz=256"
     }
 
     suspend fun pinAppWithRealIcon(context: Context, app: WebAppEntity) {
@@ -46,35 +47,66 @@ object ShortcutIconHelper {
             }
             return
         }
-        val bitmap = withContext(Dispatchers.IO) {
+        val (bitmap, usedRealIcon) = withContext(Dispatchers.IO) {
             fetchWebsiteIconBitmap(app.name, app.url, app.colorHex)
         }
         withContext(Dispatchers.Main) {
             val shortcutIntent = Intent(context, MainActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
+                data = Uri.parse(app.url)
                 putExtra("open_web_app_url", app.url)
                 putExtra("open_web_app_name", app.name)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
-            val shortcut = ShortcutInfoCompat.Builder(context, "webapp_${app.id}")
+            val iconCompat = IconCompat.createWithAdaptiveBitmap(bitmap)
+            // Use v2 ID so previously pinned robot-icon shortcuts are cleanly replaced
+            val shortcutId = "webapp_v2_${app.id}"
+            val shortcut = ShortcutInfoCompat.Builder(context, shortcutId)
                 .setShortLabel(app.name.take(24))
                 .setLongLabel(app.name)
-                .setIcon(IconCompat.createWithBitmap(bitmap))
+                .setIcon(iconCompat)
                 .setIntent(shortcutIntent)
                 .build()
+
+            // Also update in case this shortcut was already pinned before
+            runCatching {
+                ShortcutManagerCompat.updateShortcuts(context, listOf(shortcut))
+            }
             ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
-            Toast.makeText(context, context.getString(R.string.shortcut_pinned_toast, app.name), Toast.LENGTH_SHORT).show()
+            val toastMsg = if (usedRealIcon) {
+                context.getString(R.string.shortcut_pinned_toast, app.name)
+            } else {
+                context.getString(R.string.shortcut_pinned_fallback_toast, app.name)
+            }
+            Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun fetchWebsiteIconBitmap(name: String, siteUrl: String, colorHex: Long): Bitmap {
-        val candidates = buildCandidateIconUrls(siteUrl)
+    private fun fetchWebsiteIconBitmap(
+        name: String,
+        siteUrl: String,
+        colorHex: Long
+    ): Pair<Bitmap, Boolean> {
+        val normalizedUrl = if (siteUrl.startsWith("http://") || siteUrl.startsWith("https://")) {
+            siteUrl
+        } else {
+            "https://$siteUrl"
+        }
+        val candidates = buildCandidateIconUrls(normalizedUrl)
+        var bestSmall: Bitmap? = null
         for (iconUrl in candidates) {
-            val decoded = downloadBitmap(iconUrl)
-            if (decoded != null && decoded.width >= 24 && decoded.height >= 24) {
-                return renderCenteredLauncherBitmap(decoded)
+            val decoded = downloadBitmap(iconUrl) ?: continue
+            if (decoded.width >= 64 && decoded.height >= 64) {
+                return renderAdaptiveSquareBitmap(decoded) to true
+            }
+            if (decoded.width >= 24 && decoded.height >= 24 && bestSmall == null) {
+                bestSmall = decoded
             }
         }
-        return renderMonogramBitmap(name, colorHex)
+        if (bestSmall != null) {
+            return renderAdaptiveSquareBitmap(bestSmall) to true
+        }
+        return renderMonogramAdaptiveBitmap(name, colorHex) to false
     }
 
     private fun buildCandidateIconUrls(siteUrl: String): List<String> {
@@ -85,39 +117,44 @@ object ShortcutIconHelper {
             "${parsed.scheme}://${parsed.host}"
         } else ""
 
-        // 1. Check HTML page for apple-touch-icon / high-res icon
-        if (siteUrl.startsWith("http")) {
-            runCatching {
-                val req = Request.Builder()
-                    .url(siteUrl)
-                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36")
-                    .build()
-                client.newCall(req).execute().use { res ->
-                    if (res.isSuccessful) {
-                        val html = res.body?.string()?.take(24_000).orEmpty()
-                        extractLinkIcons(html, siteUrl).forEach { out.add(it) }
-                    }
+        // 1. Inspect HTML <head> for apple-touch-icon, PNG icon, or og:image
+        runCatching {
+            val req = Request.Builder()
+                .url(siteUrl)
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/128.0 Mobile Safari/537.36"
+                )
+                .header("Accept", "text/html,application/xhtml+xml")
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (res.isSuccessful) {
+                    val html = res.body?.string()?.take(48_000).orEmpty()
+                    extractLinkIcons(html, siteUrl).forEach { out.add(it) }
                 }
             }
         }
 
-        // 2. High-res favicon aggregators & standard paths
+        // 2. High-res PNG icon services (reliable across Android BitmapFactory without .ico bugs)
         if (host.isNotBlank()) {
-            out.add("https://www.google.com/s2/favicons?domain=${Uri.encode(host)}&sz=192")
+            out.add("https://www.google.com/s2/favicons?domain=${Uri.encode(host)}&sz=256")
+            out.add("https://icon.horse/icon/$host")
             out.add("https://icons.duckduckgo.com/ip3/$host.ico")
         }
         if (origin.isNotBlank()) {
             out.add("$origin/apple-touch-icon.png")
+            out.add("$origin/apple-touch-icon-precomposed.png")
+            out.add("$origin/favicon.png")
             out.add("$origin/favicon.ico")
         }
         return out.toList()
     }
 
     private fun extractLinkIcons(html: String, baseUrl: String): List<String> {
-        val found = ArrayList<String>()
         val tagRegex = Regex("<link\\b[^>]*>", RegexOption.IGNORE_CASE)
         val relRegex = Regex("rel\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
         val hrefRegex = Regex("href\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+        val sizesRegex = Regex("sizes\\s*=\\s*[\"'](\\d+)x\\d+[\"']", RegexOption.IGNORE_CASE)
 
         val prioritized = ArrayList<Pair<Int, String>>()
         for (match in tagRegex.findAll(html)) {
@@ -125,47 +162,54 @@ object ShortcutIconHelper {
             val rel = relRegex.find(tag)?.groupValues?.getOrNull(1)?.lowercase().orEmpty()
             if (!rel.contains("icon")) continue
             val href = hrefRegex.find(tag)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-            if (href.isBlank() || href.startsWith("data:")) continue
+            if (href.isBlank() || href.startsWith("data:") || href.endsWith(".svg", ignoreCase = true)) continue
             val resolved = runCatching { URL(URL(baseUrl), href).toString() }.getOrNull() ?: continue
+            val sizeScore = sizesRegex.find(tag)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
             val priority = when {
-                rel.contains("apple-touch-icon") -> 0
-                resolved.endsWith(".png", ignoreCase = true) -> 1
-                else -> 2
+                rel.contains("apple-touch-icon") && sizeScore >= 120 -> 0
+                rel.contains("apple-touch-icon") -> 1
+                resolved.endsWith(".png", ignoreCase = true) && sizeScore >= 64 -> 2
+                resolved.endsWith(".png", ignoreCase = true) -> 3
+                else -> 4
             }
             prioritized.add(priority to resolved)
         }
-        prioritized.sortedBy { it.first }.forEach { found.add(it.second) }
-        return found
+        return prioritized.sortedBy { it.first }.map { it.second }
     }
 
     private fun downloadBitmap(url: String): Bitmap? {
         return runCatching {
             val req = Request.Builder()
                 .url(url)
-                .header("User-Agent", "Mozilla/5.0")
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
                 .build()
             client.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) return@use null
+                val contentType = res.header("Content-Type").orEmpty().lowercase()
+                if (contentType.contains("svg") || contentType.contains("text/html")) return@use null
                 val bytes = res.body?.bytes() ?: return@use null
-                if (bytes.size < 100) return@use null
+                if (bytes.size < 120) return@use null
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }
         }.getOrNull()
     }
 
-    private fun renderCenteredLauncherBitmap(src: Bitmap): Bitmap {
-        val size = 192
+    /**
+     * Adaptive bitmap canvas is 108dp scaled to 288px.
+     * Keep the main logo centered inside the inner 66% safe zone so launchers never clip it.
+     */
+    private fun renderAdaptiveSquareBitmap(src: Bitmap): Bitmap {
+        val size = 288
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
 
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
-        }
-        val rect = RectF(0f, 0f, size.toFloat(), size.toFloat())
-        canvas.drawRoundRect(rect, 38f, 38f, bgPaint)
+        // Fill edge-to-edge white background (or corner sample color if opaque square logo)
+        val cornerBg = sampleEdgeBackgroundColor(src)
+        canvas.drawColor(cornerBg)
 
-        val padding = 20f
-        val avail = size - padding * 2f
+        val isFullBleed = cornerBg != android.graphics.Color.WHITE
+        val innerRatio = if (isFullBleed) 0.72f else 0.64f
+        val avail = size * innerRatio
         val scale = minOf(avail / src.width.toFloat(), avail / src.height.toFloat())
         val drawW = src.width * scale
         val drawH = src.height * scale
@@ -177,19 +221,24 @@ object ShortcutIconHelper {
         return out
     }
 
-    private fun renderMonogramBitmap(name: String, colorHex: Long): Bitmap {
-        val size = 192
+    private fun sampleEdgeBackgroundColor(src: Bitmap): Int {
+        return runCatching {
+            val px = src.getPixel(1.coerceAtMost(src.width - 1), 1.coerceAtMost(src.height - 1))
+            val alpha = android.graphics.Color.alpha(px)
+            if (alpha >= 240) px else android.graphics.Color.WHITE
+        }.getOrDefault(android.graphics.Color.WHITE)
+    }
+
+    private fun renderMonogramAdaptiveBitmap(name: String, colorHex: Long): Bitmap {
+        val size = 288
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = colorHex.toInt()
-        }
-        canvas.drawRoundRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), 38f, 38f, bgPaint)
+        canvas.drawColor(colorHex.toInt())
 
         val letter = name.trim().take(1).uppercase().ifEmpty { "A" }
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
-            textSize = 92f
+            textSize = 112f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }

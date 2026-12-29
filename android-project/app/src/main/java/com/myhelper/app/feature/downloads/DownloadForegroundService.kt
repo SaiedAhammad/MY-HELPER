@@ -78,7 +78,14 @@ class DownloadForegroundService : Service() {
                     if (!customTitle.isNullOrBlank()) {
                         requestedTitles[id] = customTitle
                     }
-                    startForeground(NOTIFICATION_ID_BASE, buildProgressNotification(customTitle ?: "My Helper", 0, ""))
+                    startForeground(
+                        NOTIFICATION_ID_BASE,
+                        buildProgressNotification(
+                            title = if (!sourcePlatform.isNullOrBlank()) "$sourcePlatform · ${customTitle ?: "File"}" else (customTitle ?: "Downloading…"),
+                            percent = -1,
+                            detailText = getString(R.string.status_downloading)
+                        )
+                    )
                     serviceScope.launch {
                         if (action == ACTION_RETRY) {
                             getPartFile(id).delete()
@@ -297,10 +304,16 @@ class DownloadForegroundService : Service() {
                                         )
                                     )
                                     if (showNotifications) {
-                                        val pct = if (total > 0) ((downloaded * 100L) / total).toInt() else -1
+                                        val pct = if (total > 0) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else -1
+                                        val detail = if (total > 0) {
+                                            val remaining = (total - downloaded).coerceAtLeast(0L)
+                                            "${FormatUtils.formatBytes(downloaded)} / ${FormatUtils.formatBytes(total)} · ${FormatUtils.formatBytes(remaining)} left · ${FormatUtils.formatSpeed(speed)}"
+                                        } else {
+                                            "${FormatUtils.formatBytes(downloaded)} · ${FormatUtils.formatSpeed(speed)}"
+                                        }
                                         safePostNotification(
                                             item.id.hashCode(),
-                                            buildProgressNotification(fileName, pct, FormatUtils.formatSpeed(speed))
+                                            buildProgressNotification(fileName, pct, detail)
                                         )
                                     }
                                 }
@@ -332,7 +345,10 @@ class DownloadForegroundService : Service() {
                     )
 
                     if (showNotifications) {
-                        safePostNotification(item.id.hashCode(), buildCompletedNotification(fileName))
+                        safePostNotification(
+                            item.id.hashCode(),
+                            buildCompletedNotification(fileName, downloaded)
+                        )
                     }
                 }
 
@@ -376,8 +392,10 @@ class DownloadForegroundService : Service() {
                 errorMessage = null
             )
         )
+        val platformLabel = YtDlpEngine.detectSourcePlatform(item.url)
+        val notifTitle = "$platformLabel · ${item.fileName}"
         if (showNotifications) {
-            safePostNotification(item.id.hashCode(), buildProgressNotification(item.fileName, 0, getString(R.string.status_downloading)))
+            safePostNotification(item.id.hashCode(), buildProgressNotification(notifTitle, 0, getString(R.string.status_downloading)))
         }
 
         var lastNotifyMs = 0L
@@ -389,10 +407,11 @@ class DownloadForegroundService : Service() {
             outputDir = outputDir,
             quality = quality,
             customTitle = customTitle
-        ) { percent ->
+        ) { percent, rawLine ->
             val now = System.currentTimeMillis()
             if (now - lastNotifyMs >= 450L || percent >= 100) {
                 lastNotifyMs = now
+                val detail = formatYtDlpProgressDetail(percent, rawLine)
                 serviceScope.launch {
                     db.downloadDao().upsert(
                         item.copy(
@@ -406,7 +425,7 @@ class DownloadForegroundService : Service() {
                     )
                 }
                 if (showNotifications) {
-                    safePostNotification(item.id.hashCode(), buildProgressNotification(item.fileName, percent, "$percent%"))
+                    safePostNotification(item.id.hashCode(), buildProgressNotification(notifTitle, percent, detail))
                 }
             }
         }
@@ -450,7 +469,10 @@ class DownloadForegroundService : Service() {
         )
 
         if (showNotifications) {
-            safePostNotification(item.id.hashCode(), buildCompletedNotification(fileName))
+            safePostNotification(
+                item.id.hashCode(),
+                buildCompletedNotification("$platformLabel · $fileName", fileSize)
+            )
         }
     }
 
@@ -586,37 +608,70 @@ class DownloadForegroundService : Service() {
 
     private fun getYtDlpDir(id: String): File = File(cacheDir, "ytdl/$id").also { it.mkdirs() }
 
-    private fun buildProgressNotification(title: String, percent: Int, speedText: String) =
+    private fun formatYtDlpProgressDetail(percent: Int, rawLine: String): String {
+        val totalMatch = Regex("of\\s+~?([0-9.]+\\s*[KMGTP]?i?B)", RegexOption.IGNORE_CASE).find(rawLine)?.groupValues?.getOrNull(1)
+        val speedMatch = Regex("at\\s+([0-9.]+\\s*[KMGTP]?i?B/s)", RegexOption.IGNORE_CASE).find(rawLine)?.groupValues?.getOrNull(1)
+        val parts = mutableListOf<String>()
+        if (totalMatch != null) {
+            val totalClean = totalMatch.replace("iB", "B", ignoreCase = true)
+            val totalNum = Regex("([0-9.]+)").find(totalClean)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+            val unit = Regex("[KMGTP]?B", RegexOption.IGNORE_CASE).find(totalClean)?.value?.uppercase().orEmpty()
+            if (totalNum != null && percent in 0..100) {
+                val doneVal = totalNum * (percent / 100.0)
+                val leftVal = (totalNum - doneVal).coerceAtLeast(0.0)
+                parts.add(String.format(java.util.Locale.US, "%.1f / %.1f %s (%.1f %s left)", doneVal, totalNum, unit, leftVal, unit))
+            } else {
+                parts.add("$percent% · $totalClean")
+            }
+        } else {
+            parts.add("$percent%")
+        }
+        if (speedMatch != null) {
+            parts.add(speedMatch.replace("iB", "B", ignoreCase = true))
+        }
+        return parts.joinToString(" · ")
+    }
+
+    private fun openDownloadsPendingIntent(requestCode: Int): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("extra_open_tab", "Downloads")
+        }
+        return PendingIntent.getActivity(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
+
+    private fun buildProgressNotification(title: String, percent: Int, detailText: String) =
         NotificationCompat.Builder(this, MyHelperApplication.CHANNEL_DOWNLOADS)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
-            .setContentText(speedText.ifBlank { getString(R.string.status_downloading) })
+            .setContentText(detailText.ifBlank { getString(R.string.status_downloading) })
+            .setStyle(NotificationCompat.BigTextStyle().bigText(detailText.ifBlank { getString(R.string.status_downloading) }))
             .setProgress(100, percent.coerceAtLeast(0), percent < 0)
             .setOngoing(true)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this,
-                    0,
-                    Intent(this, MainActivity::class.java),
-                    PendingIntent.FLAG_IMMUTABLE
-                )
-            )
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openDownloadsPendingIntent(20))
             .build()
 
-    private fun buildCompletedNotification(title: String) =
+    private fun buildCompletedNotification(title: String, sizeBytes: Long) =
         NotificationCompat.Builder(this, MyHelperApplication.CHANNEL_DOWNLOADS)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle(title)
-            .setContentText(getString(R.string.status_completed))
-            .setAutoCancel(true)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this,
-                    1,
-                    Intent(this, MainActivity::class.java),
-                    PendingIntent.FLAG_IMMUTABLE
+            .setContentTitle(getString(R.string.download_complete_notif_title))
+            .setContentText(
+                if (sizeBytes > 0L) "$title · ${FormatUtils.formatBytes(sizeBytes)}" else title
+            )
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    if (sizeBytes > 0L) "$title\n${FormatUtils.formatBytes(sizeBytes)}" else title
                 )
             )
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(openDownloadsPendingIntent(21))
             .build()
 
     private fun safePostNotification(id: Int, notification: Notification) {

@@ -1,10 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
-  AudioLines,
   CheckCircle2,
   ExternalLink,
-  FileText,
-  Languages,
   LogOut,
   Menu,
   Plus,
@@ -17,9 +14,6 @@ import { StringResources } from '../../i18n/strings';
 import { getFaviconUrl, normalizeWebAppUrl } from '../../utils/format';
 import { loadAiLogoCache, saveAiLogoCache } from '../../utils/storage';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { LiveTranslatePanel } from './LiveTranslatePanel';
-import { AnalyzeDocsPanel } from './AnalyzeDocsPanel';
-import { TranscribeAudioPanel } from './TranscribeAudioPanel';
 
 interface AiHubScreenProps {
   strings: StringResources;
@@ -30,7 +24,6 @@ interface AiHubScreenProps {
   onAddCustomAi: (name: string, url: string, iconUrl?: string) => void;
   onDeleteCustomAi: (id: string) => void;
   onOpenMenu: () => void;
-  onShowToast: (msg: string) => void;
 }
 
 function AiBrandMark({ id, name }: { id: AiServiceId; name: string }) {
@@ -88,11 +81,7 @@ export const AiHubScreen: React.FC<AiHubScreenProps> = ({
   onAddCustomAi,
   onDeleteCustomAi,
   onOpenMenu,
-  onShowToast,
 }) => {
-  const [activeTool, setActiveTool] = useState<'shortcuts' | 'voice' | 'docs'>(
-    'shortcuts'
-  );
   const [pulseId, setPulseId] = useState<AiServiceId | null>(null);
   const [logoCache, setLogoCache] = useState<Record<string, string>>(() => loadAiLogoCache());
   // Tracks fallback stage per service: 0 = primary fetched logo, 1 = google s2 favicon, 2 = inline vector mark
@@ -186,21 +175,19 @@ export const AiHubScreen: React.FC<AiHubScreenProps> = ({
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          {activeTool === 'shortcuts' && (
-            <button
-              type="button"
-              onClick={() => {
-                setNameInput('');
-                setUrlInput('');
-                setFormError(null);
-                setAddModalOpen(true);
-              }}
-              className="min-h-[42px] px-3.5 rounded-2xl bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-lg cursor-pointer helper-press whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" strokeWidth={2.5} />
-              <span>{strings.aiAddBtn}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              setNameInput('');
+              setUrlInput('');
+              setFormError(null);
+              setAddModalOpen(true);
+            }}
+            className="min-h-[42px] px-3.5 rounded-2xl bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-lg cursor-pointer helper-press whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" strokeWidth={2.5} />
+            <span>{strings.aiAddBtn}</span>
+          </button>
           <button
             type="button"
             onClick={onOpenMenu}
@@ -212,94 +199,7 @@ export const AiHubScreen: React.FC<AiHubScreenProps> = ({
         </div>
       </header>
 
-      <nav
-        aria-label="AI Studio tools"
-        className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-2"
-      >
-        {(
-          [
-            { id: 'shortcuts', label: strings.aiShortcutsTab, Icon: Sparkles },
-            { id: 'voice', label: strings.aiVoiceStudioTitle, Icon: Languages },
-            { id: 'docs', label: strings.aiAnalyzeDocsTitle, Icon: FileText },
-          ] as const
-        ).map(({ id, label, Icon }) => {
-          const isActive = activeTool === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setActiveTool(id)}
-              className={`min-h-[44px] px-3 py-2 rounded-2xl border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer helper-press transition-colors ${
-                isActive
-                  ? 'bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black border-transparent shadow-md'
-                  : 'app-card border-[var(--app-border)] hover:border-[#147D83]/50 dark:hover:border-[#7FF0E8]/50'
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span className="truncate">{label}</span>
-            </button>
-          );
-        })}
-      </nav>
-
-      {activeTool === 'voice' && (
-        <div className="space-y-6">
-          <LiveTranslatePanel strings={strings} onShowToast={onShowToast} />
-          <TranscribeAudioPanel strings={strings} onShowToast={onShowToast} />
-        </div>
-      )}
-
-      {activeTool === 'docs' && (
-        <AnalyzeDocsPanel strings={strings} onShowToast={onShowToast} />
-      )}
-
-      {activeTool === 'shortcuts' && (
-        <>
-          <section className="mt-6">
-            <h2 className="text-xs font-bold uppercase tracking-wider app-muted px-1 mb-3">
-              {strings.aiBuiltInToolsHeading}
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {(
-                [
-                  {
-                    id: 'voice',
-                    title: strings.aiVoiceStudioTitle,
-                    desc: strings.aiVoiceStudioDesc,
-                    Icon: AudioLines,
-                    accent: '#0E7490',
-                  },
-                  {
-                    id: 'docs',
-                    title: strings.aiAnalyzeDocsTitle,
-                    desc: strings.aiAnalyzeDocsDesc,
-                    Icon: FileText,
-                    accent: '#1D4ED8',
-                  },
-                ] as const
-              ).map(({ id, title, desc, Icon, accent }) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setActiveTool(id)}
-                  className="text-left rounded-3xl app-card border p-4 soft-3d-card flex items-start gap-3.5 cursor-pointer helper-press hover:border-[#147D83]/60 dark:hover:border-[#7FF0E8]/60"
-                >
-                  <div
-                    className="w-11 h-11 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-md"
-                    style={{ backgroundColor: accent }}
-                  >
-                    <Icon className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-extrabold tracking-tight">{title}</div>
-                    <p className="mt-1 text-xs app-muted leading-relaxed line-clamp-2">{desc}</p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {services.map((service) => {
           const isSignedIn = Boolean(sessions[service.id]);
           const stage = logoStage[service.id] ?? 0;
@@ -409,13 +309,11 @@ export const AiHubScreen: React.FC<AiHubScreenProps> = ({
             </article>
             );
           })}
-          </div>
+      </div>
 
-          <p className="mt-6 text-xs app-muted leading-relaxed px-1">
-            {strings.aiSessionNote}
-          </p>
-        </>
-      )}
+      <p className="mt-6 text-xs app-muted leading-relaxed px-1">
+        {strings.aiSessionNote}
+      </p>
 
       {addModalOpen && (
         <div

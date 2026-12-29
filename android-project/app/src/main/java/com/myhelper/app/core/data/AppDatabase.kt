@@ -63,7 +63,8 @@ data class NotebookNoteEntity(
     val archived: Boolean,
     val labelsCsv: String,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val extrasJson: String = "{}"
 )
 
 @Dao
@@ -128,7 +129,7 @@ interface NotebookNoteDao {
 
 @Database(
     entities = [DownloadEntity::class, WebAppEntity::class, CustomAiEntity::class, NotebookNoteEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -138,6 +139,12 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun notebookNoteDao(): NotebookNoteDao
 
     companion object {
+        private val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notebook_notes ADD COLUMN extrasJson TEXT NOT NULL DEFAULT '{}'")
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -148,6 +155,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "my_helper.db"
                 )
+                    .addMigrations(MIGRATION_3_4)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { instance = it }

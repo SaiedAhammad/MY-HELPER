@@ -127,13 +127,44 @@ async function resizeImageBlobIfNeeded(
 }
 
 export default function App() {
-  const [showSplash, setShowSplash] = useState(true);
+  const [showSplash, setShowSplash] = useState(() => {
+    try {
+      return !sessionStorage.getItem('myhelper_session_started');
+    } catch {
+      return true;
+    }
+  });
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<TabId>('home');
+  const [activeTab, setActiveTabState] = useState<TabId>(() => {
+    try {
+      const saved = sessionStorage.getItem('myhelper_active_tab');
+      if (saved && ['home', 'downloads', 'aihub', 'notebook', 'myapps', 'vpn', 'settings'].includes(saved)) {
+        return saved as TabId;
+      }
+    } catch {
+      // ignore storage failure
+    }
+    return 'home';
+  });
+  const setActiveTab = useCallback((tab: TabId) => {
+    setActiveTabState(tab);
+    try {
+      sessionStorage.setItem('myhelper_active_tab', tab);
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('myhelper_session_started', '1');
+    } catch {
+      // ignore
+    }
+  }, []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [selectedQuality, setSelectedQuality] = useState<DownloadQuality>(
@@ -309,13 +340,22 @@ export default function App() {
     [showToast, strings.githubCheckFailed, strings.githubChecking, strings.githubNoReleaseYet, strings.githubUpToDate, strings.updateDialogTitle, strings.versionValue]
   );
 
-  // Automatic startup release check
+  // Automatic startup & foreground release check
   useEffect(() => {
     if (!authReady || !user) return;
     const timer = window.setTimeout(() => {
       handleCheckUpdates(false).catch(() => undefined);
-    }, 1200);
-    return () => window.clearTimeout(timer);
+    }, 600);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        handleCheckUpdates(false).catch(() => undefined);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [authReady, user, handleCheckUpdates]);
 
   useEffect(() => {
@@ -1010,10 +1050,10 @@ export default function App() {
               removeWebAppRecord(user.uid, id).catch(() => undefined);
             }}
             onLaunchApp={(app) => setLaunchedApp(app)}
-            onNavigateTab={setActiveTab}
             onCheckUpdates={() => handleCheckUpdates(true)}
             onOpenMenu={() => setMenuOpen(true)}
             onOpenSettings={() => setActiveTab('settings')}
+            onShowToast={showToast}
           />
         )}
 
@@ -1057,7 +1097,6 @@ export default function App() {
             onAddCustomAi={handleAddCustomAi}
             onDeleteCustomAi={handleDeleteCustomAi}
             onOpenMenu={() => setMenuOpen(true)}
-            onShowToast={showToast}
           />
         )}
 

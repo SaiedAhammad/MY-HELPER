@@ -309,6 +309,8 @@ export interface StringResources {
   githubCheckFailed: string;
   githubNoReleaseYet: string;
   allToolsHeading: string;
+  toolMyAppsDesc: string;
+  toolLiveTranslatorDesc: string;
   toolDownloadsDesc: string;
   toolAiHubDesc: string;
   toolNotesDesc: string;
@@ -390,7 +392,7 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     quality480p: '480p',
     qualityAudio: 'Audio',
     qualityThumbnail: 'Thumbnail',
-    vpnTitle: 'My Helper VPN',
+    vpnTitle: 'VPN',
     vpnSubtitle: '20+ live free public servers (.ovpn)',
     vpnWebHint: 'Download any .ovpn profile here, or connect directly inside the Android APK.',
     vpnMoreTools: 'More VPN Tools',
@@ -459,11 +461,11 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     aiInAppBlockedNote: 'If this AI blocks web frames, use the corner menu → Open in new tab. In the native Android app, it opens directly inside WebView.',
     aiShortcutsTab: 'AI Shortcuts',
     aiBuiltInToolsHeading: 'Built-in AI Studio',
-    aiLiveTranslateTitle: 'Live translation',
+    aiLiveTranslateTitle: 'Live Translator',
     aiLiveTranslateDesc: 'Real-time voice-to-voice translation across 70+ languages.',
-    aiVoiceStudioTitle: 'Live Translate & Transcribe',
+    aiVoiceStudioTitle: 'Live Translator',
     aiVoiceStudioDesc: 'Real-time voice translation on top with audio transcription right below.',
-    aiAnalyzeDocsTitle: 'Analyze docs & files',
+    aiAnalyzeDocsTitle: 'Analyze Docs',
     aiAnalyzeDocsDesc: 'Upload PDF, Word, Excel, or PowerPoint to summarize, extract data, and ask questions.',
     aiTranscribeTitle: 'Transcribe audio',
     aiTranscribeDesc: 'Live microphone speech-to-text or upload/record audio files.',
@@ -637,7 +639,9 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     githubInvalidRepo: 'Enter a valid GitHub repo like username/my-helper.',
     githubCheckFailed: 'Could not reach GitHub releases right now.',
     githubNoReleaseYet: 'No APK release published yet. Run Actions → Build & Release Android APK on GitHub first.',
-    allToolsHeading: 'All Tools',
+    allToolsHeading: 'Tools',
+    toolMyAppsDesc: 'Open, add & pin your web apps',
+    toolLiveTranslatorDesc: 'Live translation & audio transcribe',
     toolDownloadsDesc: 'Paste links, preview & download',
     toolAiHubDesc: 'AI shortcuts & voice/doc tools',
     toolNotesDesc: 'Quick Keep-style notes & lists',
@@ -704,7 +708,7 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     quality480p: '480p',
     qualityAudio: 'অডিও',
     qualityThumbnail: 'থাম্বনেইল',
-    vpnTitle: 'My Helper VPN',
+    vpnTitle: 'VPN',
     vpnSubtitle: '২০+ ফ্রি পাবলিক সার্ভার (.ovpn)',
     vpnWebHint: 'এখান থেকে যেকোনো .ovpn ফাইল নামান, অথবা Android APK-এর ভেতরে সরাসরি কানেক্ট করুন।',
     vpnMoreTools: 'আরও VPN ফিচার',
@@ -773,11 +777,11 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     aiInAppBlockedNote: 'এই সাইটটি ওয়েব ফ্রেম আটকে রাখলে উপরের কোণার মেনু থেকে নতুন ট্যাবে খুলুন। নেটিভ অ্যান্ড্রয়েড অ্যাপে এটি সরাসরি WebView-তে খুলবে।',
     aiShortcutsTab: 'AI শর্টকাট',
     aiBuiltInToolsHeading: 'বিল্ট-ইন AI স্টুডিও',
-    aiLiveTranslateTitle: 'লাইভ অনুবাদ',
+    aiLiveTranslateTitle: 'লাইভ ট্রান্সলেটর',
     aiLiveTranslateDesc: 'রিয়েল-টাইমে ৭০+ ভাষায় সরাসরি কথা বলে অনুবাদ শুনুন।',
-    aiVoiceStudioTitle: 'লাইভ অনুবাদ ও ট্রান্সক্রিপ্ট',
+    aiVoiceStudioTitle: 'লাইভ ট্রান্সলেটর',
     aiVoiceStudioDesc: 'উপরে লাইভ ভয়েস অনুবাদ এবং নিচে অডিও ট্রান্সক্রিপ্ট একসাথে।',
-    aiAnalyzeDocsTitle: 'ডকুমেন্ট বিশ্লেষণ',
+    aiAnalyzeDocsTitle: 'এনালাইজ ডক্স',
     aiAnalyzeDocsDesc: 'PDF, Word, Excel বা PowerPoint থেকে সারসংক্ষেপ, ডেটা ও প্রশ্নোত্তর পান।',
     aiTranscribeTitle: 'অডিও ট্রান্সক্রিপ্ট',
     aiTranscribeDesc: 'লাইভ মাইক্রোফোন বা রেকর্ড/আপলোড করা অডিও থেকে টেক্সট তৈরি করুন।',
@@ -951,7 +955,9 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     githubInvalidRepo: 'সঠিক GitHub রিপোর নাম দিন, যেমন: username/my-helper',
     githubCheckFailed: 'এই মুহূর্তে GitHub থেকে তথ্য আনা যায়নি।',
     githubNoReleaseYet: 'এখনো কোনো APK Release তৈরি হয়নি। GitHub → Actions থেকে একবার বিল্ড চালু করুন।',
-    allToolsHeading: 'সব টুলস',
+    allToolsHeading: 'টুলস',
+    toolMyAppsDesc: 'অ্যাপ যোগ, ওপেন ও হোম স্ক্রিনে পিন',
+    toolLiveTranslatorDesc: 'লাইভ ট্রান্সলেটর ও অডিও ট্রান্সক্রিপ্ট',
     toolDownloadsDesc: 'লিংক পেস্ট ও ডাউনলোড',
     toolAiHubDesc: 'AI শর্টকাট ও স্টুডিও',
     toolNotesDesc: 'দ্রুত নোট ও চেকলিস্ট',

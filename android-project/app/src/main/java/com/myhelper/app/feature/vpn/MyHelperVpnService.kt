@@ -541,9 +541,12 @@ class MyHelperVpnService : VpnService() {
             val manager = getSystemService(NotificationManager::class.java)
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "My Helper VPN",
+                "VPN",
                 NotificationManager.IMPORTANCE_LOW
-            )
+            ).apply {
+                description = "Shows live VPN connection status and quick disconnect shortcut"
+                setShowBadge(false)
+            }
             manager.createNotificationChannel(channel)
         }
     }
@@ -555,36 +558,45 @@ class MyHelperVpnService : VpnService() {
         }
     }
 
-    private fun buildNotification(text: String, connected: Boolean) =
-        NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle("My Helper VPN")
+    private fun buildNotification(text: String, connected: Boolean): android.app.Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("extra_open_tab", "Vpn")
+        }
+        val openPending = PendingIntent.getActivity(
+            this,
+            30,
+            openIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stopIntent = Intent(this@MyHelperVpnService, MyHelperVpnService::class.java).apply {
+            action = ACTION_DISCONNECT
+        }
+        val stopPending = PendingIntent.getService(
+            this@MyHelperVpnService,
+            31,
+            stopIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(com.myhelper.app.R.drawable.ic_vpn_tile)
+            .setContentTitle(if (connected) "VPN · Connected" else "VPN")
             .setContentText(text)
             .setOngoing(true)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this,
-                    0,
-                    Intent(this, MainActivity::class.java),
-                    PendingIntent.FLAG_IMMUTABLE
-                )
-            )
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setShowWhen(connected)
+            .setUsesChronometer(connected && sessionStartMs > 0L)
             .apply {
-                val stopIntent = Intent(this@MyHelperVpnService, MyHelperVpnService::class.java).apply {
-                    action = ACTION_DISCONNECT
+                if (connected && sessionStartMs > 0L) {
+                    setWhen(sessionStartMs)
                 }
-                addAction(
-                    0,
-                    if (connected) "Disconnect" else "Cancel",
-                    PendingIntent.getService(
-                        this@MyHelperVpnService,
-                        1,
-                        stopIntent,
-                        PendingIntent.FLAG_IMMUTABLE
-                    )
-                )
             }
+            .setContentIntent(openPending)
+            .addAction(0, if (connected) "Disconnect" else "Cancel", stopPending)
             .build()
+    }
 
     private fun parseQueueJson(raw: String): List<VpnServer> {
         if (raw.isBlank()) return emptyList()

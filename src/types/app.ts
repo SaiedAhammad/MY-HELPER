@@ -160,5 +160,5 @@ export const QUALITY_OPTIONS: Array<{ id: DownloadQuality; maxWidth: number | nu
   { id: 'audio', maxWidth: null },
 ];
 
-export const ROBOT_ICON_PATH = '/src/assets/images/my_helper_icon_hd_1798397656981.jpg';
-export const ROBOT_WORKING_ICON_PATH = '/src/assets/images/robot_working_hd_1798397891070.jpg';
+export const ROBOT_ICON_PATH = '/src/assets/images/my_helper_m_icon_1798570681491.jpg';
+export const ROBOT_WORKING_ICON_PATH = '/src/assets/images/my_helper_m_icon_1798570681491.jpg';

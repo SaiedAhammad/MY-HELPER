@@ -6,8 +6,8 @@
     </style>
 
     <style name="Theme.MyHelper.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/brand_navy</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/robot_helper</item>
+        <item name="windowSplashScreenBackground">#FFFFFF</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/app_icon_m</item>
         <item name="postSplashScreenTheme">@style/Theme.MyHelper</item>
     </style>
 </resources>

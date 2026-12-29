@@ -64,15 +64,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -123,6 +129,7 @@ class MainActivity : AppCompatActivity() {
     private val sharedUrlState = mutableStateOf<String?>(null)
     private val pinnedAppState = mutableStateOf<WebAppEntity?>(null)
     private val openUpdateSignal = mutableStateOf(false)
+    private val openTabSignal = mutableStateOf<String?>(null)
 
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -150,10 +157,10 @@ class MainActivity : AppCompatActivity() {
             val scope = rememberCoroutineScope()
             val drawerState = rememberDrawerState(DrawerValue.Closed)
 
-            var showAnimatedSplash by remember { mutableStateOf(true) }
-            var currentRoute by remember { mutableStateOf(HelperTab.Home.name) }
-            var urlInput by remember { mutableStateOf(sharedUrlState.value.orEmpty()) }
-            var selectedQuality by remember { mutableStateOf(settings.defaultQuality) }
+            var showAnimatedSplash by rememberSaveable { mutableStateOf(savedInstanceState == null) }
+            var currentRoute by rememberSaveable { mutableStateOf(HelperTab.Home.name) }
+            var urlInput by rememberSaveable { mutableStateOf(sharedUrlState.value.orEmpty()) }
+            var selectedQuality by rememberSaveable { mutableStateOf(settings.defaultQuality) }
             var inputError by remember { mutableStateOf<String?>(null) }
             var launchedWebApp by remember { mutableStateOf(pinnedAppState.value) }
 
@@ -194,9 +201,13 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // Startup auto-check for new APK releases + notification
+            var lastAutoUpdateCheckMs by remember { mutableLongStateOf(0L) }
+            val lifecycleOwner = LocalLifecycleOwner.current
+
+            // Startup auto-check immediately when opening the app
             LaunchedEffect(Unit) {
-                delay(1500L)
+                delay(400L)
+                lastAutoUpdateCheckMs = System.currentTimeMillis()
                 val res = AppUpdateChecker.check(settings.githubRepo)
                 res.onSuccess { info ->
                     if (info.isUpdateAvailable) {
@@ -204,6 +215,29 @@ class MainActivity : AppCompatActivity() {
                         AppUpdateChecker.postUpdateNotification(this@MainActivity, info)
                     }
                 }
+            }
+
+            // Also re-check when returning to the app (throttled to every 60s)
+            DisposableEffect(lifecycleOwner, settings.githubRepo) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastAutoUpdateCheckMs > 60_000L) {
+                            lastAutoUpdateCheckMs = now
+                            scope.launch {
+                                val res = AppUpdateChecker.check(settings.githubRepo)
+                                res.onSuccess { info ->
+                                    if (info.isUpdateAvailable) {
+                                        updateDialogInfo = info
+                                        AppUpdateChecker.postUpdateNotification(this@MainActivity, info)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
 
             LaunchedEffect(openUpdateSignal.value) {
@@ -255,9 +289,16 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            LaunchedEffect(Unit) {
-                delay(920L)
-                showAnimatedSplash = false
+            LaunchedEffect(showAnimatedSplash) {
+                if (showAnimatedSplash) {
+                    delay(850L)
+                    showAnimatedSplash = false
+                }
+            }
+
+            openTabSignal.value?.let { targetTab ->
+                currentRoute = targetTab
+                openTabSignal.value = null
             }
 
             sharedUrlState.value?.let { incoming ->
@@ -295,7 +336,7 @@ class MainActivity : AppCompatActivity() {
                                     Column(modifier = Modifier.padding(20.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Image(
-                                                painter = painterResource(R.drawable.robot_helper),
+                                                painter = painterResource(R.drawable.app_icon_m),
                                                 contentDescription = stringResource(R.string.app_name),
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
@@ -403,7 +444,6 @@ class MainActivity : AppCompatActivity() {
                                             onAddOrUpdateApp = { entity -> scope.launch { db.webAppDao().insert(entity) } },
                                             onDeleteApp = { id -> scope.launch { db.webAppDao().deleteById(id) } },
                                             onLaunchWebApp = { app -> launchedWebApp = app },
-                                            onNavigateTab = { tab -> currentRoute = tab.name },
                                             onCheckUpdates = { triggerUpdateCheck(manualFeedback = true) },
                                             onOpenSettings = { currentRoute = "Settings" },
                                             onOpenMenu = { scope.launch { drawerState.open() } }
@@ -630,6 +670,10 @@ class MainActivity : AppCompatActivity() {
         if (intent.getBooleanExtra(AppUpdateChecker.EXTRA_SHOW_UPDATE_DIALOG, false)) {
             openUpdateSignal.value = true
         }
+        val targetTab = intent.getStringExtra("extra_open_tab")
+        if (!targetTab.isNullOrBlank()) {
+            openTabSignal.value = targetTab
+        }
         if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val shared = intent.getStringExtra(Intent.EXTRA_TEXT)
             if (!shared.isNullOrBlank()) {
@@ -701,7 +745,7 @@ private fun AnimatedSplashOverlay() {
                         .background(AccentCyan.copy(alpha = 0.28f))
                 )
                 Image(
-                    painter = painterResource(R.drawable.robot_helper),
+                    painter = painterResource(R.drawable.app_icon_m),
                     contentDescription = stringResource(R.string.app_name),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

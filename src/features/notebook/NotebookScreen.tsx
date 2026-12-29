@@ -3,28 +3,51 @@ import {
   AlignLeft,
   Archive,
   ArchiveRestore,
+  Bell,
+  Bold,
+  Brush,
   Check,
   CheckSquare,
   Copy,
+  Image as ImageIcon,
+  Italic,
   LayoutGrid,
   List,
+  Lock,
   Menu,
+  Mic,
+  MoreVertical,
   Palette,
   Pin,
   PinOff,
   Plus,
+  RotateCcw,
   Search,
   Square,
   StickyNote,
   Tag,
   Trash2,
+  Unlock,
   X,
 } from 'lucide-react';
 import { NoteChecklistItem, NoteColorId, NotebookNote } from '../../types/app';
 import { StringResources } from '../../i18n/strings';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { DrawingModal } from './DrawingModal';
+import {
+  getNoteExtras,
+  hasWebVaultPin,
+  loadAllNoteExtras,
+  saveAllNoteExtras,
+  setWebVaultPin,
+  verifyWebVaultPin,
+  WebNoteExtras,
+} from './noteExtrasStore';
 
-type NoteFilterTab = 'notes' | 'pinned' | 'checklists' | 'archive';
+type NoteFilterTab = 'notes' | 'pinned' | 'checklists' | 'archive' | 'trash' | 'locked';
+
+const WEB_HIGHLIGHTS = ['', '#FEF08A', '#BBF7D0', '#FBCFE8', '#BAE6FD'];
+const WEB_TEXT_COLORS = ['', '#0284C7', '#059669', '#DC2626', '#7C3AED', '#D97706'];
 
 interface NoteColorStyle {
   id: NoteColorId;
@@ -219,6 +242,30 @@ export const NotebookScreen: React.FC<NotebookScreenProps> = ({
   const [editPaletteOpen, setEditPaletteOpen] = useState(false);
   const [editLabelInput, setEditLabelInput] = useState('');
   const [editLabelBoxOpen, setEditLabelBoxOpen] = useState(false);
+
+  // Rich extras sidecar (images, audio, drawings, formatting, trash, reminder, lock)
+  const [extrasMap, setExtrasMap] = useState<Record<string, WebNoteExtras>>(() => loadAllNoteExtras());
+  const [formatBarOpen, setFormatBarOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [drawingOpen, setDrawingOpen] = useState(false);
+  const [reminderOpen, setReminderOpen] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [vaultUnlocked, setVaultUnlocked] = useState(false);
+  const [pinDialogOpen, setPinDialogOpen] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
+  const pendingPinCbRef = useRef<(() => void) | null>(null);
+  const mediaRecRef = useRef<MediaRecorder | null>(null);
+  const imgInputRef = useRef<HTMLInputElement | null>(null);
+
+  const updateNoteExtras = (noteId: string, updater: (prev: WebNoteExtras) => WebNoteExtras) => {
+    setExtrasMap((prev) => {
+      const current = getNoteExtras(prev, noteId);
+      const next = { ...prev, [noteId]: updater(current) };
+      saveAllNoteExtras(next);
+      return next;
+    });
+  };
 
   // Delete confirm
   const [deleteTarget, setDeleteTarget] = useState<NotebookNote | null>(null);
@@ -416,10 +463,16 @@ export const NotebookScreen: React.FC<NotebookScreenProps> = ({
     const q = searchQuery.trim().toLowerCase();
     return notes
       .filter((note) => {
-        if (activeFilter === 'archive') {
-          if (!note.archived) return false;
+        const ex = getNoteExtras(extrasMap, note.id);
+        const isTrashed = ex.trashedAt > 0;
+        if (activeFilter === 'trash') {
+          if (!isTrashed) return false;
+        } else if (activeFilter === 'locked') {
+          if (isTrashed || !ex.locked) return false;
+        } else if (activeFilter === 'archive') {
+          if (isTrashed || ex.locked || !note.archived) return false;
         } else {
-          if (note.archived) return false;
+          if (isTrashed || ex.locked || note.archived) return false;
           if (activeFilter === 'pinned' && !note.pinned) return false;
           if (activeFilter === 'checklists' && !note.isChecklist) return false;
         }
@@ -432,7 +485,7 @@ export const NotebookScreen: React.FC<NotebookScreenProps> = ({
         return inTitle || inBody || inItems || inLabels;
       })
       .sort((a, b) => b.updatedAt - a.updatedAt);
-  }, [activeFilter, notes, searchQuery, selectedLabel]);
+  }, [activeFilter, extrasMap, notes, searchQuery, selectedLabel]);
 
   const pinnedNotes = useMemo(
     () => (activeFilter === 'notes' ? filteredNotes.filter((n) => n.pinned) : []),
@@ -669,6 +722,8 @@ export const NotebookScreen: React.FC<NotebookScreenProps> = ({
             { id: 'pinned', label: strings.noteTabPinned },
             { id: 'checklists', label: strings.noteTabChecklists },
             { id: 'archive', label: strings.noteTabArchive },
+            { id: 'trash', label: strings.navHome === 'হোম' ? 'ট্র্যাশ' : 'Trash' },
+            { id: 'locked', label: strings.navHome === 'হোম' ? 'লকড' : 'Locked' },
           ] as Array<{ id: NoteFilterTab; label: string }>
         ).map((tab) => {
           const active = activeFilter === tab.id;
@@ -676,7 +731,19 @@ export const NotebookScreen: React.FC<NotebookScreenProps> = ({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveFilter(tab.id)}
+              onClick={() => {
+                if (tab.id === 'locked' && !vaultUnlocked) {
+                  pendingPinCbRef.current = () => {
+                    setVaultUnlocked(true);
+                    setActiveFilter('locked');
+                  };
+                  setPinInput('');
+                  setPinError(null);
+                  setPinDialogOpen(true);
+                } else {
+                  setActiveFilter(tab.id);
+                }
+              }}
               className={`min-h-[38px] px-3.5 rounded-xl text-xs font-bold transition-colors cursor-pointer helper-press ${
                 active
                   ? 'bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-[#0C1230]'
@@ -1097,7 +1164,145 @@ export const NotebookScreen: React.FC<NotebookScreenProps> = ({
                   <Pin className="w-5 h-5" />
                 )}
               </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMoreMenuOpen((v) => !v)}
+                  aria-label="More options"
+                  className="w-10 h-10 rounded-xl flex items-center justify-center app-muted hover:bg-black/6 dark:hover:bg-white/10 cursor-pointer"
+                >
+                  <MoreVertical className="w-5 h-5" />
+                </button>
+                {moreMenuOpen && (() => {
+                  const curEx = getNoteExtras(extrasMap, editingNote.id);
+                  return (
+                    <div className="absolute right-0 mt-1 w-48 rounded-2xl app-card border shadow-xl z-40 py-1.5 text-xs font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          setReminderOpen(true);
+                        }}
+                        className="w-full px-3.5 py-2 flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                      >
+                        <Bell className="w-3.5 h-3.5 text-amber-500" />
+                        <span>{curEx.reminderAt > 0 ? 'Change reminder' : 'Set reminder'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          if (curEx.locked) {
+                            updateNoteExtras(editingNote.id, (p) => ({ ...p, locked: false }));
+                            onShowToast('Note unlocked');
+                          } else if (hasWebVaultPin()) {
+                            updateNoteExtras(editingNote.id, (p) => ({ ...p, locked: true }));
+                            setEditingNote((prev) => (prev ? { ...prev, pinned: false } : null));
+                            onShowToast('Note locked in vault');
+                          } else {
+                            pendingPinCbRef.current = () => {
+                              updateNoteExtras(editingNote.id, (p) => ({ ...p, locked: true }));
+                              onShowToast('Note locked in vault');
+                            };
+                            setPinInput('');
+                            setPinError(null);
+                            setPinDialogOpen(true);
+                          }
+                        }}
+                        className="w-full px-3.5 py-2 flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                      >
+                        {curEx.locked ? <Unlock className="w-3.5 h-3.5 text-purple-500" /> : <Lock className="w-3.5 h-3.5 text-purple-500" />}
+                        <span>{curEx.locked ? 'Unlock note' : 'Lock with PIN'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          if (curEx.trashedAt > 0) {
+                            updateNoteExtras(editingNote.id, (p) => ({ ...p, trashedAt: 0 }));
+                            onShowToast('Restored from Trash');
+                          } else {
+                            updateNoteExtras(editingNote.id, (p) => ({ ...p, trashedAt: Date.now() }));
+                            onSaveNote({ ...editingNote, pinned: false, updatedAt: Date.now() });
+                            setEditingNote(null);
+                            onShowToast('Moved to Trash');
+                          }
+                        }}
+                        className="w-full px-3.5 py-2 flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer text-rose-500"
+                      >
+                        {curEx.trashedAt > 0 ? <RotateCcw className="w-3.5 h-3.5" /> : <Trash2 className="w-3.5 h-3.5" />}
+                        <span>{curEx.trashedAt > 0 ? 'Restore note' : 'Move to Trash'}</span>
+                      </button>
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
+
+            {/* Inline Image & Drawing Attachments */}
+            {(() => {
+              const curEx = getNoteExtras(extrasMap, editingNote.id);
+              const media = [
+                ...curEx.images.map((src) => ({ src, kind: 'img' as const })),
+                ...curEx.drawings.map((src) => ({ src, kind: 'draw' as const })),
+              ];
+              return (
+                <>
+                  {media.length > 0 && (
+                    <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+                      {media.map((m, idx) => (
+                        <div key={`${m.kind}_${idx}`} className="relative w-24 h-24 rounded-xl overflow-hidden border border-[var(--app-border)] shrink-0">
+                          <img src={m.src} alt="" className="w-full h-full object-cover" />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateNoteExtras(editingNote.id, (p) =>
+                                m.kind === 'img'
+                                  ? { ...p, images: p.images.filter((x) => x !== m.src) }
+                                  : { ...p, drawings: p.drawings.filter((x) => x !== m.src) }
+                              )
+                            }
+                            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {curEx.audioClips.map((clip, idx) => (
+                    <div key={`aud_${idx}`} className="mt-2 flex items-center gap-2 rounded-xl bg-black/5 dark:bg-white/10 p-2">
+                      <audio controls src={clip} className="h-8 flex-1" />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateNoteExtras(editingNote.id, (p) => ({
+                            ...p,
+                            audioClips: p.audioClips.filter((_, i) => i !== idx),
+                          }))
+                        }
+                        className="p-1 text-rose-500 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                  {curEx.reminderAt > 0 && (
+                    <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-300 text-[11px] font-semibold">
+                      <Bell className="w-3 h-3" />
+                      <span>{new Date(curEx.reminderAt).toLocaleString()}</span>
+                      <button
+                        type="button"
+                        onClick={() => updateNoteExtras(editingNote.id, (p) => ({ ...p, reminderAt: 0 }))}
+                        className="ml-1 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
 
             {editingNote.isChecklist ? (
               <div className="mt-4 space-y-2">
@@ -1263,19 +1468,32 @@ export const NotebookScreen: React.FC<NotebookScreenProps> = ({
                   </div>
                 )}
               </div>
-            ) : (
-              <textarea
-                value={editingNote.content}
-                onChange={(e) =>
-                  setEditingNote((prev) =>
-                    prev ? { ...prev, content: e.target.value } : null
-                  )
-                }
-                rows={7}
-                placeholder={strings.noteBodyPlaceholder}
-                className="mt-3 w-full bg-transparent text-sm leading-relaxed outline-none resize-y placeholder:text-[var(--app-muted)]"
-              />
-            )}
+            ) : (() => {
+              const curEx = getNoteExtras(extrasMap, editingNote.id);
+              return (
+                <textarea
+                  value={editingNote.content}
+                  onChange={(e) =>
+                    setEditingNote((prev) =>
+                      prev ? { ...prev, content: e.target.value } : null
+                    )
+                  }
+                  rows={7}
+                  placeholder={strings.noteBodyPlaceholder}
+                  style={{
+                    color: curEx.textColor || undefined,
+                    backgroundColor: curEx.highlightColor ? `${curEx.highlightColor}55` : undefined,
+                    backgroundImage: curEx.ruled
+                      ? 'repeating-linear-gradient(to bottom, transparent 0px, transparent 27px, rgba(148,163,184,0.35) 28px)'
+                      : undefined,
+                    lineHeight: curEx.ruled ? '28px' : undefined,
+                  }}
+                  className={`mt-3 w-full bg-transparent rounded-xl px-2 py-1 outline-none resize-y placeholder:text-[var(--app-muted)] ${
+                    curEx.headingLevel === 1 ? 'text-xl' : curEx.headingLevel === 2 ? 'text-lg' : 'text-sm'
+                  } ${curEx.bold ? 'font-bold' : ''} ${curEx.italic ? 'italic' : ''}`}
+                />
+              );
+            })()}
 
             {editingNote.labels.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
@@ -1479,6 +1697,96 @@ export const NotebookScreen: React.FC<NotebookScreenProps> = ({
                     <Archive className="w-4 h-4" />
                   )}
                 </button>
+                <input
+                  ref={imgInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file || !editingNote) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      if (typeof reader.result === 'string') {
+                        updateNoteExtras(editingNote.id, (p) => ({
+                          ...p,
+                          images: [...p.images, reader.result as string].slice(0, 6),
+                        }));
+                      }
+                    };
+                    reader.readAsDataURL(file);
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => imgInputRef.current?.click()}
+                  title="Add Image"
+                  className="w-9 h-9 rounded-xl flex items-center justify-center app-muted hover:bg-black/6 dark:hover:bg-white/10 cursor-pointer"
+                >
+                  <ImageIcon className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (recording && mediaRecRef.current) {
+                      mediaRecRef.current.stop();
+                      setRecording(false);
+                      return;
+                    }
+                    try {
+                      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                      const mr = new MediaRecorder(stream);
+                      const chunks: BlobPart[] = [];
+                      mr.ondataavailable = (ev) => {
+                        if (ev.data.size > 0) chunks.push(ev.data);
+                      };
+                      mr.onstop = () => {
+                        stream.getTracks().forEach((t) => t.stop());
+                        const blob = new Blob(chunks, { type: 'audio/webm' });
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (typeof reader.result === 'string' && editingNote) {
+                            updateNoteExtras(editingNote.id, (p) => ({
+                              ...p,
+                              audioClips: [...p.audioClips, reader.result as string].slice(0, 4),
+                            }));
+                          }
+                        };
+                        reader.readAsDataURL(blob);
+                      };
+                      mr.start();
+                      mediaRecRef.current = mr;
+                      setRecording(true);
+                    } catch {
+                      onShowToast('Microphone permission denied');
+                    }
+                  }}
+                  title="Record Audio"
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer ${
+                    recording ? 'text-rose-500 bg-rose-500/15' : 'app-muted hover:bg-black/6 dark:hover:bg-white/10'
+                  }`}
+                >
+                  <Mic className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawingOpen(true)}
+                  title="Draw"
+                  className="w-9 h-9 rounded-xl flex items-center justify-center app-muted hover:bg-black/6 dark:hover:bg-white/10 cursor-pointer"
+                >
+                  <Brush className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormatBarOpen((v) => !v)}
+                  title="Formatting & Ruled lines"
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer ${
+                    formatBarOpen ? 'app-accent-soft' : 'app-muted hover:bg-black/6 dark:hover:bg-white/10'
+                  }`}
+                >
+                  <Bold className="w-4 h-4" />
+                </button>
                 <button
                   type="button"
                   onClick={() => setDeleteTarget(editingNote)}
@@ -1496,6 +1804,181 @@ export const NotebookScreen: React.FC<NotebookScreenProps> = ({
                 className="min-h-[40px] px-5 rounded-xl bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-[#0C1230] text-xs font-bold cursor-pointer helper-press"
               >
                 {strings.noteCloseAndSave}
+              </button>
+            </div>
+
+            {formatBarOpen && (() => {
+              const curEx = getNoteExtras(extrasMap, editingNote.id);
+              return (
+                <div className="mt-3 p-3 rounded-2xl bg-black/5 dark:bg-white/8 space-y-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => updateNoteExtras(editingNote.id, (p) => ({ ...p, headingLevel: p.headingLevel === 1 ? 0 : 1 }))}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-extrabold cursor-pointer ${curEx.headingLevel === 1 ? 'bg-[#147D83] text-white' : 'border border-[var(--app-border)]'}`}
+                    >
+                      H1
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateNoteExtras(editingNote.id, (p) => ({ ...p, headingLevel: p.headingLevel === 2 ? 0 : 2 }))}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${curEx.headingLevel === 2 ? 'bg-[#147D83] text-white' : 'border border-[var(--app-border)]'}`}
+                    >
+                      H2
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateNoteExtras(editingNote.id, (p) => ({ ...p, bold: !p.bold }))}
+                      className={`p-1.5 rounded-lg cursor-pointer ${curEx.bold ? 'bg-[#147D83] text-white' : 'border border-[var(--app-border)]'}`}
+                    >
+                      <Bold className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateNoteExtras(editingNote.id, (p) => ({ ...p, italic: !p.italic }))}
+                      className={`p-1.5 rounded-lg cursor-pointer ${curEx.italic ? 'bg-[#147D83] text-white' : 'border border-[var(--app-border)]'}`}
+                    >
+                      <Italic className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateNoteExtras(editingNote.id, (p) => ({ ...p, ruled: !p.ruled }))}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${curEx.ruled ? 'bg-[#147D83] text-white' : 'border border-[var(--app-border)]'}`}
+                    >
+                      Ruled
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                    <span>Highlight:</span>
+                    {WEB_HIGHLIGHTS.map((hex) => (
+                      <button
+                        key={hex || 'none'}
+                        type="button"
+                        onClick={() => updateNoteExtras(editingNote.id, (p) => ({ ...p, highlightColor: hex }))}
+                        style={{ backgroundColor: hex || '#FFFFFF' }}
+                        className={`w-5 h-5 rounded-full border cursor-pointer ${curEx.highlightColor === hex ? 'border-[#147D83] ring-2 ring-[#147D83]/40' : 'border-gray-300'}`}
+                      />
+                    ))}
+                    <span className="ml-2">Color:</span>
+                    {WEB_TEXT_COLORS.map((hex) => (
+                      <button
+                        key={hex || 'def'}
+                        type="button"
+                        onClick={() => updateNoteExtras(editingNote.id, (p) => ({ ...p, textColor: hex }))}
+                        style={{ backgroundColor: hex || '#334155' }}
+                        className={`w-5 h-5 rounded-full border cursor-pointer ${curEx.textColor === hex ? 'border-[#147D83] ring-2 ring-[#147D83]/40' : 'border-gray-300'}`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {drawingOpen && editingNote && (
+        <DrawingModal
+          onClose={() => setDrawingOpen(false)}
+          onAttach={(dataUrl) => {
+            updateNoteExtras(editingNote.id, (p) => ({ ...p, drawings: [...p.drawings, dataUrl].slice(0, 6) }));
+            setDrawingOpen(false);
+          }}
+        />
+      )}
+
+      {reminderOpen && editingNote && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-xs rounded-3xl app-card border p-5 space-y-2.5 shadow-2xl">
+            <h3 className="text-sm font-extrabold mb-2">Set Reminder</h3>
+            {[
+              { label: 'In 1 hour', ms: Date.now() + 3600_000 },
+              { label: 'In 3 hours', ms: Date.now() + 3 * 3600_000 },
+              {
+                label: 'Tomorrow 9:00 AM',
+                ms: (() => {
+                  const d = new Date();
+                  d.setDate(d.getDate() + 1);
+                  d.setHours(9, 0, 0, 0);
+                  return d.getTime();
+                })(),
+              },
+            ].map((opt) => (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={() => {
+                  updateNoteExtras(editingNote.id, (p) => ({ ...p, reminderAt: opt.ms }));
+                  onShowToast(`Reminder set: ${opt.label}`);
+                  setReminderOpen(false);
+                }}
+                className="w-full py-2.5 rounded-xl bg-[#147D83] text-white text-xs font-bold cursor-pointer"
+              >
+                {opt.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setReminderOpen(false)}
+              className="w-full py-2 text-xs font-semibold app-muted cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {pinDialogOpen && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-xs rounded-3xl app-card border p-5 space-y-3 shadow-2xl">
+            <h3 className="text-sm font-extrabold">
+              {hasWebVaultPin() ? 'Enter Notes PIN' : 'Create Notes PIN'}
+            </h3>
+            <input
+              type="password"
+              value={pinInput}
+              onChange={(e) => {
+                setPinInput(e.target.value.slice(0, 12));
+                setPinError(null);
+              }}
+              placeholder="••••"
+              className="w-full rounded-xl app-input border px-3 py-2 text-sm outline-none"
+            />
+            {pinError && <p className="text-[11px] text-rose-500">{pinError}</p>}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPinDialogOpen(false)}
+                className="px-3 py-2 text-xs font-semibold app-muted cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!hasWebVaultPin()) {
+                    if (pinInput.trim().length < 4) {
+                      setPinError('Enter at least 4 characters');
+                      return;
+                    }
+                    await setWebVaultPin(pinInput);
+                    setPinDialogOpen(false);
+                    pendingPinCbRef.current?.();
+                    pendingPinCbRef.current = null;
+                  } else {
+                    const ok = await verifyWebVaultPin(pinInput);
+                    if (ok) {
+                      setPinDialogOpen(false);
+                      pendingPinCbRef.current?.();
+                      pendingPinCbRef.current = null;
+                    } else {
+                      setPinError('Wrong PIN');
+                    }
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-[#147D83] text-white text-xs font-bold cursor-pointer"
+              >
+                {hasWebVaultPin() ? 'Unlock' : 'Save PIN'}
               </button>
             </div>
           </div>

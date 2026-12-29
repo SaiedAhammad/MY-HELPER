@@ -135,7 +135,7 @@
     <string name="sign_out">সাইন আউট</string>
     <string name="signing_in">সাইন ইন হচ্ছে…</string>
     <string name="google_signin_hint">আপনার Google অ্যাকাউন্ট My Helper-এ সেভ রাখতে সাইন ইন করুন।</string>
-    <string name="vpn_title">My Helper VPN</string>
+    <string name="vpn_title">VPN</string>
     <string name="vpn_subtitle">২০+ ফ্রি পাবলিক সার্ভার · নিজের .ovpn ইমপোর্ট</string>
     <string name="vpn_connect">কানেক্ট</string>
     <string name="vpn_connecting">কানেক্ট হচ্ছে…</string>
@@ -196,9 +196,9 @@
     <string name="note_archive_toggle">আর্কাইভ বা ফিরান</string>
 
     <!-- VPN Quick Tile & Locations -->
-    <string name="vpn_tile_label">My Helper VPN</string>
+    <string name="vpn_tile_label">VPN</string>
     <string name="vpn_tile_added">VPN টাইল নোটিফিকেশন বারে যোগ হয়েছে!</string>
-    <string name="vpn_tile_hint">উপর থেকে নোটিফিকেশন বার নামিয়ে Edit (পেন্সিল আইকন) চাপুন এবং &quot;My Helper VPN&quot; টেনে উপরে আনুন।</string>
+    <string name="vpn_tile_hint">উপর থেকে নোটিফিকেশন বার নামিয়ে Edit (পেন্সিল আইকন) চাপুন এবং &quot;VPN&quot; টেনে উপরে আনুন।</string>
     <string name="vpn_locations_title">সার্ভার লোকেশন</string>
     <string name="vpn_search_locations">দেশ বা সার্ভার খুঁজুন</string>
     <string name="vpn_session_label">সেশন</string>
@@ -211,16 +211,47 @@
     <!-- My Apps Pinned Shortcut -->
     <string name="shortcut_unsupported">এই লঞ্চারে হোম স্ক্রিন শর্টকাট সাপোর্ট করে না।</string>
     <string name="shortcut_pinned_toast">%1$s হোম স্ক্রিনে যোগ হয়েছে</string>
+    <string name="shortcut_pinned_fallback_toast">%1$s অক্ষর আইকনসহ যোগ হয়েছে (সাইটের লোগো পাওয়া যায়নি)</string>
 
-    <!-- All Tools Home & Update Alerts -->
-    <string name="all_tools_heading">সব টুলস</string>
+    <!-- Tools Home & Update Alerts -->
+    <string name="all_tools_heading">টুলস</string>
+    <string name="tool_my_apps_desc">অ্যাপ যোগ, ওপেন ও হোম স্ক্রিনে পিন</string>
+    <string name="tool_live_translator">লাইভ ট্রান্সলেটর</string>
+    <string name="tool_live_translator_card_desc">অনুবাদ ও অডিও ট্রান্সক্রিপ্ট</string>
+    <string name="tool_live_translator_desc">কথা বলে বা লিখে ভয়েসসহ অনুবাদ</string>
+    <string name="tool_analyze_docs">এনালাইজ ডক্স</string>
+    <string name="tool_analyze_docs_desc">PDF, Word, Excel ও PPT সারসংক্ষেপ</string>
     <string name="tool_downloads_desc">লিংক পেস্ট ও ডাউনলোড</string>
-    <string name="tool_ai_hub_desc">AI শর্টকাট ও স্টুডিও</string>
+    <string name="tool_ai_hub_desc">AI শর্টকাট</string>
     <string name="tool_notes_desc">দ্রুত নোট ও চেকলিস্ট</string>
     <string name="tool_vpn_desc">নিরাপদ VPN ও সার্ভার</string>
     <string name="tool_check_updates">আপডেট চেক</string>
     <string name="tool_check_updates_desc">ভার্সন ও রিলিজ নোটস</string>
     <string name="tool_settings_desc">ভাষা, লাইট/ডার্ক ও রিপো</string>
+    <string name="tool_mic_permission_needed">মাইক্রোফোনের অনুমতি প্রয়োজন।</string>
+    <string name="tool_translate_failed">অনুবাদ হয়নি। ইন্টারনেট সংযোগ দেখুন।</string>
+    <string name="tool_speech_unavailable">এই ডিভাইসে স্পিচ রিকগনিশন নেই।</string>
+    <string name="tool_speech_retry">কথা বোঝা যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="tool_audio_loaded_hint">%1$s লোড হয়েছে। লাইভ মাইক দিয়ে ট্রান্সক্রাইব করুন।</string>
+    <string name="tool_target_language">অনুবাদের ভাষা</string>
+    <string name="tool_spoken_or_text">বলা বা লেখা টেক্সট</string>
+    <string name="tool_stop_listening">থামান</string>
+    <string name="tool_speak_translate">কথা বলে অনুবাদ</string>
+    <string name="tool_translate_btn">অনুবাদ</string>
+    <string name="tool_transcribe_audio">অডিও ট্রান্সক্রাইব</string>
+    <string name="tool_transcribe_audio_desc">লাইভ মাইক স্পিচ-টু-টেক্সট ও ক্লিপ রেকর্ডার</string>
+    <string name="tool_live_transcribe_btn">ট্রান্সক্রাইব শুরু</string>
+    <string name="tool_record_clip">ক্লিপ রেকর্ড</string>
+    <string name="tool_pick_audio_file">অডিও ফাইল বাছুন (.mp3, .m4a, .wav)</string>
+    <string name="tool_transcript_label">ট্রান্সক্রিপ্ট</string>
+    <string name="tool_doc_read_error">ডকুমেন্টটি পড়া যায়নি।</string>
+    <string name="tool_doc_pick_title">ডকুমেন্ট বাছতে ট্যাপ করুন</string>
+    <string name="tool_doc_formats_hint">PDF, DOCX, XLSX, PPTX, TXT বা CSV</string>
+    <string name="tool_doc_summary_heading">ডকুমেন্ট সারসংক্ষেপ</string>
+    <string name="tool_doc_metrics_label">গুরুত্বপূর্ণ সংখ্যা</string>
+    <string name="tool_doc_ask_heading">প্রশ্ন / খুঁজুন</string>
+    <string name="tool_doc_ask_hint">কীওয়ার্ড বা প্রশ্ন লিখুন…</string>
+    <string name="tool_doc_empty_text">এই ফাইলে পড়ার মতো টেক্সট পাওয়া যায়নি।</string>
     <string name="update_dialog_title">নতুন আপডেট এসেছে</string>
     <string name="update_later">পরে</string>
     <string name="update_release_notes">রিলিজ নোটস (কী কী পরিবর্তন হয়েছে)</string>
@@ -228,4 +259,14 @@
     <string name="update_notification_title">My Helper v%1$s আপডেট এসেছে</string>
     <string name="update_no_notes">নতুন উন্নতি ও বাগ ফিক্স যুক্ত হয়েছে।</string>
     <string name="github_repo_label">GitHub রিপোজিটরি (owner/repo)</string>
+    <string name="download_complete_notif_title">ডাউনলোড কমপ্লিট</string>
+    <string name="tool_picture_translator">পিকচার ট্রান্সলেটর</string>
+    <string name="tool_picture_translator_desc">ছবির লেখা পড়ে যেকোনো ভাষায় অনুবাদ</string>
+    <string name="tool_pro_english">প্রফেশনাল ইংলিশ</string>
+    <string name="tool_pro_english_desc">বাংলা বা সাধারণ লেখা থেকে ক্লায়েন্ট-রেডি ইংরেজি</string>
+    <string name="tool_screen_translator">স্ক্রিন ট্রান্সলেটর</string>
+    <string name="tool_screen_translator_desc">যেকোনো অ্যাপে সিলেক্ট করে সাথে সাথে অনুবাদ</string>
+    <string name="note_tab_trash">ট্র্যাশ</string>
+    <string name="note_tab_locked">লকড</string>
+    <string name="note_reminder_channel">নোট রিমাইন্ডার</string>
 </resources>

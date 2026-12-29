@@ -236,16 +236,16 @@ object YtDlpEngine {
         outputDir: File,
         quality: String,
         customTitle: String? = null,
-        onProgress: (percent: Int) -> Unit
+        onProgress: (percent: Int, statusLine: String) -> Unit
     ): File {
         ensureInitialized(context)
         outputDir.mkdirs()
         outputDir.listFiles()?.forEach { it.delete() }
 
         val request = buildRequest(url, outputDir, quality, customTitle)
-        YoutubeDL.getInstance().execute(request, processId) { progress, _, _ ->
+        YoutubeDL.getInstance().execute(request, processId) { progress, _, line ->
             if (progress >= 0f) {
-                onProgress(progress.toInt().coerceIn(0, 100))
+                onProgress(progress.toInt().coerceIn(0, 100), line.orEmpty())
             }
         }
 
