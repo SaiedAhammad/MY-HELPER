@@ -114,6 +114,37 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidNotebookNote(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'content', 'isChecklist', 'items',
+          'color', 'pinned', 'archived', 'labels', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'content', 'isChecklist', 'items',
+          'color', 'pinned', 'archived', 'labels', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.title is string && data.title.size() <= 200
+        && data.content is string && data.content.size() <= 20000
+        && data.isChecklist is bool
+        && data.items is list && data.items.size() <= 80
+        && (data.items.size() == 0 || (
+          data.items[0] is map
+          && data.items[0].keys().hasAll(['id', 'text', 'checked'])
+          && data.items[0].keys().hasOnly(['id', 'text', 'checked'])
+          && data.items[0].id is string && data.items[0].id.size() >= 1 && data.items[0].id.size() <= 64
+          && data.items[0].text is string && data.items[0].text.size() <= 500
+          && data.items[0].checked is bool
+        ))
+        && data.color in ['default', 'coral', 'peach', 'sand', 'mint', 'sage', 'fog', 'storm', 'dusk', 'blossom', 'clay']
+        && data.pinned is bool
+        && data.archived is bool
+        && data.labels is list && data.labels.size() <= 10
+        && (data.labels.size() == 0 || (data.labels[0] is string && data.labels[0].size() >= 1 && data.labels[0].size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
@@ -200,6 +231,24 @@ service cloud.firestore {
             'name', 'url', 'iconUrl', 'accentHex', 'updatedAt'
           ]);
         allow delete: if isVerified() && isValidId(userId) && isValidId(aiId) && isOwner(userId);
+      }
+
+      match /notes/{noteId} {
+        allow get: if isValidId(userId) && isValidId(noteId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerified() && isValidId(userId) && isValidId(noteId) && isOwner(userId)
+          && isValidNotebookNote(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(userId) && isValidId(noteId) && isOwner(userId)
+          && isValidNotebookNote(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'content', 'isChecklist', 'items', 'color', 'pinned', 'archived', 'labels', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(userId) && isValidId(noteId) && isOwner(userId);
       }
     }
   }

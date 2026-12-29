@@ -3,7 +3,7 @@
 ## 1. Data Invariants
 - Every document under `/users/{userId}` and its subcollections belongs exclusively to the authenticated user whose `request.auth.uid == userId`.
 - All writes require an authenticated user (`request.auth != null`) with `request.auth.token.email_verified == true`.
-- Document IDs (`userId`, `downloadId`, `appId`, `serviceId`) must satisfy `^[a-zA-Z0-9_\-]+$` and `size() <= 128`.
+- Document IDs (`userId`, `downloadId`, `appId`, `serviceId`, `aiId`, `noteId`) must satisfy `^[a-zA-Z0-9_\-]+$` and `size() <= 128`.
 - PII (`email`, `displayName`, `photoURL`) on `/users/{userId}` is readable strictly by the owner (`isOwner(userId)`), never by other authenticated users.
 - `uid` / `ownerId` and `createdAt` are immutable after creation; `createdAt` and `updatedAt` are strictly validated against `request.time`.
 - Shadow/ghost fields are rejected via `keys().hasOnly(...)` on create and `diff().affectedKeys().hasOnly(...)` on update.

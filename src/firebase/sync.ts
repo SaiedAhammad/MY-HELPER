@@ -19,6 +19,9 @@ import {
   DEFAULT_SETTINGS,
   DownloadItem,
   DownloadQuality,
+  NoteChecklistItem,
+  NoteColorId,
+  NotebookNote,
   WebAppItem,
 } from '../types/app';
 
@@ -28,16 +31,57 @@ export interface CloudUserBundle {
   webApps: WebAppItem[];
   customAis: AiServiceDefinition[];
   aiSessions: Record<AiServiceId, boolean>;
+  notes: NotebookNote[];
 }
 
 const VALID_QUALITIES = new Set<DownloadQuality>([
   'best', '8k', '4k', '1080p', '720p', '480p', 'audio',
 ]);
 
+const VALID_NOTE_COLORS = new Set<NoteColorId>([
+  'default', 'coral', 'peach', 'sand', 'mint', 'sage', 'fog', 'storm', 'dusk', 'blossom', 'clay',
+]);
+
 function safeQuality(q: unknown): DownloadQuality {
   return typeof q === 'string' && VALID_QUALITIES.has(q as DownloadQuality)
     ? (q as DownloadQuality)
     : 'best';
+}
+
+function safeNoteColor(c: unknown): NoteColorId {
+  return typeof c === 'string' && VALID_NOTE_COLORS.has(c as NoteColorId)
+    ? (c as NoteColorId)
+    : 'default';
+}
+
+function sanitizeNoteItems(raw: unknown): NoteChecklistItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 80)
+    .map((entry, idx) => {
+      const obj = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : {};
+      const idRaw = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : `item_${idx}`;
+      return {
+        id: idRaw.slice(0, 64),
+        text: typeof obj.text === 'string' ? obj.text.slice(0, 500) : '',
+        checked: Boolean(obj.checked),
+      };
+    });
+}
+
+function sanitizeNoteLabels(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const clean = entry.trim().slice(0, 40);
+    if (!clean || seen.has(clean.toLowerCase())) continue;
+    seen.add(clean.toLowerCase());
+    out.push(clean);
+    if (out.length >= 10) break;
+  }
+  return out;
 }
 
 function safeId(raw: string): string {
@@ -249,7 +293,38 @@ export async function loadCloudBundle(uid: string): Promise<CloudUserBundle> {
     handleFirestoreError(err, OperationType.LIST, aiPath);
   }
 
-  return { settings, downloads, webApps, customAis, aiSessions };
+  const notesPath = `users/${uid}/notes`;
+  let notes: NotebookNote[] = [];
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'notes'),
+      where('ownerId', '==', uid),
+      limit(200)
+    );
+    const snap = await getDocs(q);
+    notes = snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          title: typeof data.title === 'string' ? data.title : '',
+          content: typeof data.content === 'string' ? data.content : '',
+          isChecklist: Boolean(data.isChecklist),
+          items: sanitizeNoteItems(data.items),
+          color: safeNoteColor(data.color),
+          pinned: Boolean(data.pinned),
+          archived: Boolean(data.archived),
+          labels: sanitizeNoteLabels(data.labels),
+          createdAt: data.createdAt?.toMillis?.() || Date.now(),
+          updatedAt: data.updatedAt?.toMillis?.() || Date.now(),
+        } as NotebookNote;
+      })
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, notesPath);
+  }
+
+  return { settings, downloads, webApps, customAis, aiSessions, notes };
 }
 
 export async function upsertDownloadRecord(uid: string, item: DownloadItem): Promise<void> {
@@ -418,6 +493,61 @@ export async function removeCustomAiRecord(uid: string, id: string): Promise<voi
   const path = `users/${uid}/custom_ai/${docId}`;
   try {
     await deleteDoc(doc(db, 'users', uid, 'custom_ai', docId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function upsertNotebookNote(uid: string, note: NotebookNote): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid) return;
+  const docId = safeId(note.id);
+  const path = `users/${uid}/notes/${docId}`;
+  const ref = doc(db, 'users', uid, 'notes', docId);
+  const cleanTitle = note.title.slice(0, 200);
+  const cleanContent = note.content.slice(0, 20000);
+  const cleanItems = sanitizeNoteItems(note.items);
+  const cleanLabels = sanitizeNoteLabels(note.labels);
+  const cleanColor = safeNoteColor(note.color);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        title: cleanTitle,
+        content: cleanContent,
+        isChecklist: Boolean(note.isChecklist),
+        items: cleanItems,
+        color: cleanColor,
+        pinned: Boolean(note.pinned),
+        archived: Boolean(note.archived),
+        labels: cleanLabels,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ownerId: uid,
+        title: cleanTitle,
+        content: cleanContent,
+        isChecklist: Boolean(note.isChecklist),
+        items: cleanItems,
+        color: cleanColor,
+        pinned: Boolean(note.pinned),
+        archived: Boolean(note.archived),
+        labels: cleanLabels,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removeNotebookNote(uid: string, id: string): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid) return;
+  const docId = safeId(id);
+  const path = `users/${uid}/notes/${docId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'notes', docId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

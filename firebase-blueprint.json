@@ -251,6 +251,69 @@
         }
       },
       "required": ["ownerId", "name", "url", "accentHex", "createdAt", "updatedAt"]
+    },
+    "NotebookNote": {
+      "title": "NotebookNote",
+      "description": "Google Keep-style cloud-synced note or checklist owned by the user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "isChecklist": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "description": "Up to 80 checklist items ({ id, text, checked })."
+        },
+        "color": {
+          "type": "string",
+          "enum": ["default", "coral", "peach", "sand", "mint", "sage", "fog", "storm", "dusk", "blossom", "clay"]
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "labels": {
+          "type": "array",
+          "description": "Up to 10 short string labels."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "content",
+        "isChecklist",
+        "items",
+        "color",
+        "pinned",
+        "archived",
+        "labels",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -273,6 +336,10 @@
     "/users/{userId}/custom_ai/{aiId}": {
       "schema": { "$ref": "#/entities/CustomAiService" },
       "description": "Owner-only custom AI services added inside AI Hub."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/NotebookNote" },
+      "description": "Owner-only Google Keep-style notes and checklists."
     }
   }
 }

@@ -8,6 +8,7 @@ import {
   DEFAULT_SETTINGS,
   DownloadItem,
   DownloadQuality,
+  NotebookNote,
   QUALITY_OPTIONS,
   ROBOT_ICON_PATH,
   TabId,
@@ -28,11 +29,13 @@ import {
   getFileBlob,
   loadCustomAis,
   loadDownloadMeta,
+  loadNotes,
   loadSettings,
   loadWebApps,
   saveCustomAis,
   saveDownloadMeta,
   saveFileBlob,
+  saveNotes,
   saveSettings,
   saveWebApps,
 } from './utils/storage';
@@ -41,11 +44,13 @@ import {
   loadCloudBundle,
   removeCustomAiRecord,
   removeDownloadRecord,
+  removeNotebookNote,
   removeWebAppRecord,
   saveSettingsToCloud,
   setAiHubSessionState,
   upsertCustomAiRecord,
   upsertDownloadRecord,
+  upsertNotebookNote,
   upsertWebAppRecord,
 } from './firebase/sync';
 import { SplashScreen } from './components/SplashScreen';
@@ -55,6 +60,7 @@ import { FloatingPillBottomBar } from './components/FloatingPillBottomBar';
 import { HomeScreen } from './features/home/HomeScreen';
 import { DownloadsScreen } from './features/downloads/DownloadsScreen';
 import { AiHubScreen } from './features/aihub/AiHubScreen';
+import { NotebookScreen } from './features/notebook/NotebookScreen';
 import { MyAppsScreen } from './features/myapps/MyAppsScreen';
 import { FullScreenWebAppView } from './features/myapps/FullScreenWebAppView';
 import { SettingsScreen } from './features/settings/SettingsScreen';
@@ -133,6 +139,7 @@ export default function App() {
   );
   const [downloads, setDownloads] = useState<DownloadItem[]>(() => loadDownloadMeta());
   const [webApps, setWebApps] = useState<WebAppItem[]>(() => loadWebApps());
+  const [notes, setNotes] = useState<NotebookNote[]>(() => loadNotes());
   const [customAis, setCustomAis] = useState<AiServiceDefinition[]>(() => loadCustomAis());
   const [aiSessions, setAiSessions] = useState<Record<AiServiceId, boolean>>({
     chatgpt: false,
@@ -190,6 +197,24 @@ export default function App() {
           setWebApps(bundle.webApps);
           setCustomAis(bundle.customAis);
           setAiSessions(bundle.aiSessions);
+
+          // Merge cloud notes with any local notes so offline edits sync safely
+          const localNotes = loadNotes();
+          const noteMap = new Map<string, NotebookNote>();
+          for (const cn of bundle.notes) {
+            noteMap.set(cn.id, cn);
+          }
+          for (const ln of localNotes) {
+            const existing = noteMap.get(ln.id);
+            if (!existing) {
+              noteMap.set(ln.id, ln);
+              upsertNotebookNote(nextUser.uid, ln).catch(() => undefined);
+            } else if (ln.updatedAt > existing.updatedAt) {
+              noteMap.set(ln.id, ln);
+              upsertNotebookNote(nextUser.uid, ln).catch(() => undefined);
+            }
+          }
+          setNotes(Array.from(noteMap.values()).sort((a, b) => b.updatedAt - a.updatedAt));
 
           // Merge cloud history with local IndexedDB blobs so nothing is lost across reinstalls
           const localDownloads = loadDownloadMeta();
@@ -266,6 +291,10 @@ export default function App() {
   useEffect(() => {
     saveWebApps(webApps);
   }, [webApps]);
+
+  useEffect(() => {
+    saveNotes(notes);
+  }, [notes]);
 
   useEffect(() => {
     saveCustomAis(customAis);
@@ -953,6 +982,29 @@ export default function App() {
             onLogoutService={handleLogoutAiService}
             onAddCustomAi={handleAddCustomAi}
             onDeleteCustomAi={handleDeleteCustomAi}
+            onOpenMenu={() => setMenuOpen(true)}
+            onShowToast={showToast}
+          />
+        )}
+
+        {activeTab === 'notebook' && (
+          <NotebookScreen
+            strings={strings}
+            notes={notes}
+            onSaveNote={(note) => {
+              setNotes((prev) => {
+                const exists = prev.some((n) => n.id === note.id);
+                const next = exists
+                  ? prev.map((n) => (n.id === note.id ? note : n))
+                  : [note, ...prev];
+                return next.sort((a, b) => b.updatedAt - a.updatedAt);
+              });
+              upsertNotebookNote(user.uid, note).catch(() => undefined);
+            }}
+            onDeleteNote={(id) => {
+              setNotes((prev) => prev.filter((n) => n.id !== id));
+              removeNotebookNote(user.uid, id).catch(() => undefined);
+            }}
             onOpenMenu={() => setMenuOpen(true)}
             onShowToast={showToast}
           />

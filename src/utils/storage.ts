@@ -1,8 +1,17 @@
-import { AiServiceDefinition, AppSettings, DEFAULT_SETTINGS, DownloadItem, DownloadQuality, WebAppItem } from '../types/app';
+import {
+  AiServiceDefinition,
+  AppSettings,
+  DEFAULT_SETTINGS,
+  DownloadItem,
+  DownloadQuality,
+  NotebookNote,
+  WebAppItem,
+} from '../types/app';
 
 const SETTINGS_KEY = 'myhelper_settings_v1';
 const WEBS_KEY = 'myhelper_webapps_v1';
 const DOWNLOADS_META_KEY = 'myhelper_downloads_meta_v1';
+const NOTES_KEY = 'myhelper_notes_v1';
 
 const DB_NAME = 'myhelper_files_db';
 const DB_VERSION = 1;
@@ -237,6 +246,25 @@ export function saveGithubRepo(repo: string): void {
   }
 }
 
+export function loadNotes(): NotebookNote[] {
+  try {
+    const raw = localStorage.getItem(NOTES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as NotebookNote[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveNotes(notes: NotebookNote[]): void {
+  try {
+    localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export async function clearAllAppData(): Promise<void> {
   try {
     localStorage.removeItem(SETTINGS_KEY);
@@ -245,6 +273,7 @@ export async function clearAllAppData(): Promise<void> {
     localStorage.removeItem(CUSTOM_AIS_KEY);
     localStorage.removeItem(AI_LOGOS_CACHE_KEY);
     localStorage.removeItem(GITHUB_REPO_KEY);
+    localStorage.removeItem(NOTES_KEY);
   } catch {
     // Ignore
   }

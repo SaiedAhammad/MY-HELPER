@@ -6,6 +6,8 @@ export interface StringResources {
   navHome: string;
   navDownloads: string;
   navAiHub: string;
+  navNotebook: string;
+  navNotebookShort: string;
   navMyApps: string;
   navVpn: string;
   navSettings: string;
@@ -181,6 +183,45 @@ export interface StringResources {
   aiTranscriptLivePlaceholder: string;
   aiTranscriptFilePlaceholder: string;
 
+  // Notebook (Google Keep style)
+  notebookTitle: string;
+  notebookSubtitle: string;
+  noteTakePlaceholder: string;
+  noteTitlePlaceholder: string;
+  noteBodyPlaceholder: string;
+  noteNewChecklist: string;
+  noteAddListItem: string;
+  noteChecklistToggle: string;
+  noteTextModeToggle: string;
+  notePin: string;
+  noteUnpin: string;
+  noteArchive: string;
+  noteUnarchive: string;
+  noteCopy: string;
+  noteCopied: string;
+  noteColorLabel: string;
+  noteLabelsPlaceholder: string;
+  noteAddLabel: string;
+  noteTabNotes: string;
+  noteTabPinned: string;
+  noteTabChecklists: string;
+  noteTabArchive: string;
+  noteSearchPlaceholder: string;
+  notePinnedHeading: string;
+  noteOthersHeading: string;
+  noteGridView: string;
+  noteListView: string;
+  noteEmptyTitle: string;
+  noteEmptyBody: string;
+  noteArchiveEmptyTitle: string;
+  noteArchiveEmptyBody: string;
+  noteDeleteTitle: string;
+  noteDeleteBody: string;
+  noteEditedAt: string;
+  noteCloseAndSave: string;
+  noteCompletedCount: string;
+  noteAllLabels: string;
+
   // My Apps
   myAppsTitle: string;
   addAppBtn: string;
@@ -287,6 +328,8 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     navHome: 'Home',
     navDownloads: 'Downloads',
     navAiHub: 'AI Hub',
+    navNotebook: 'Notebook',
+    navNotebookShort: 'Notes',
     navMyApps: 'My Apps',
     navVpn: 'VPN',
     navSettings: 'Settings',
@@ -484,6 +527,44 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     webViewReload: 'Reload',
     webViewMenuHint: 'Long-press or tap menu on any icon to edit, pin, or delete.',
 
+    notebookTitle: 'Notebook',
+    notebookSubtitle: 'Quick notes, checklists, pins & colors synced to your Google cloud.',
+    noteTakePlaceholder: 'Take a note...',
+    noteTitlePlaceholder: 'Title',
+    noteBodyPlaceholder: 'Take a note...',
+    noteNewChecklist: 'New list',
+    noteAddListItem: 'List item',
+    noteChecklistToggle: 'Show checkboxes',
+    noteTextModeToggle: 'Hide checkboxes',
+    notePin: 'Pin note',
+    noteUnpin: 'Unpin note',
+    noteArchive: 'Archive',
+    noteUnarchive: 'Unarchive',
+    noteCopy: 'Copy',
+    noteCopied: 'Note copied',
+    noteColorLabel: 'Color',
+    noteLabelsPlaceholder: 'Add label...',
+    noteAddLabel: 'Add',
+    noteTabNotes: 'Notes',
+    noteTabPinned: 'Pinned',
+    noteTabChecklists: 'Checklists',
+    noteTabArchive: 'Archive',
+    noteSearchPlaceholder: 'Search your notes',
+    notePinnedHeading: 'Pinned',
+    noteOthersHeading: 'Others',
+    noteGridView: 'Grid view',
+    noteListView: 'List view',
+    noteEmptyTitle: 'Notes you add appear here',
+    noteEmptyBody: 'Tap "Take a note..." above to jot down an idea, checklist, or quick reminder.',
+    noteArchiveEmptyTitle: 'Your archived notes appear here',
+    noteArchiveEmptyBody: 'Archive notes to keep your notebook tidy without deleting them.',
+    noteDeleteTitle: 'Delete note?',
+    noteDeleteBody: 'This note will be permanently deleted from this device and your cloud account.',
+    noteEditedAt: 'Edited',
+    noteCloseAndSave: 'Save & Close',
+    noteCompletedCount: 'completed',
+    noteAllLabels: 'All labels',
+
     settingsTitle: 'Settings',
     sectionGeneral: 'General',
     languageLabel: 'Language',
@@ -547,6 +628,8 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     navHome: 'হোম',
     navDownloads: 'ডাউনলোড',
     navAiHub: 'AI Hub',
+    navNotebook: 'নোটবুক',
+    navNotebookShort: 'নোট',
     navMyApps: 'আমার অ্যাপ',
     navVpn: 'VPN',
     navSettings: 'সেটিংস',
@@ -743,6 +826,44 @@ export const STRINGS: Record<LanguageCode, StringResources> = {
     webViewExit: 'বের হন',
     webViewReload: 'রিলোড',
     webViewMenuHint: 'সম্পাদনা, পিন বা মুছতে আইকনে চেপে ধরুন অথবা মেনু চাপুন।',
+
+    notebookTitle: 'নোটবুক',
+    notebookSubtitle: 'Google Keep-এর মতো দ্রুত নোট, চেকলিস্ট, পিন ও রঙিন কার্ড — আপনার Google ক্লাউডে সেভ থাকে।',
+    noteTakePlaceholder: 'নোট লিখুন...',
+    noteTitlePlaceholder: 'শিরোনাম',
+    noteBodyPlaceholder: 'নোট লিখুন...',
+    noteNewChecklist: 'নতুন চেকলিস্ট',
+    noteAddListItem: 'তালিকার আইটেম',
+    noteChecklistToggle: 'চেকবক্স দেখান',
+    noteTextModeToggle: 'সাধারণ নোট করুন',
+    notePin: 'নোট পিন করুন',
+    noteUnpin: 'আনপিন করুন',
+    noteArchive: 'আর্কাইভ',
+    noteUnarchive: 'আর্কাইভ থেকে ফিরান',
+    noteCopy: 'কপি',
+    noteCopied: 'নোট কপি হয়েছে',
+    noteColorLabel: 'রঙ',
+    noteLabelsPlaceholder: 'লেবেল যোগ করুন...',
+    noteAddLabel: 'যোগ',
+    noteTabNotes: 'নোট',
+    noteTabPinned: 'পিন করা',
+    noteTabChecklists: 'চেকলিস্ট',
+    noteTabArchive: 'আর্কাইভ',
+    noteSearchPlaceholder: 'আপনার নোট খুঁজুন',
+    notePinnedHeading: 'পিন করা',
+    noteOthersHeading: 'অন্যান্য',
+    noteGridView: 'গ্রিড ভিউ',
+    noteListView: 'তালিকা ভিউ',
+    noteEmptyTitle: 'আপনার যোগ করা নোট এখানে দেখা যাবে',
+    noteEmptyBody: 'উপরের "নোট লিখুন..." বক্সে চাপ দিয়ে দ্রুত নোট বা চেকলিস্ট তৈরি করুন।',
+    noteArchiveEmptyTitle: 'আর্কাইভ করা নোট এখানে থাকবে',
+    noteArchiveEmptyBody: 'মুছে না ফেলে নোট গুছিয়ে রাখতে আর্কাইভ ব্যবহার করুন।',
+    noteDeleteTitle: 'নোট মুছবেন?',
+    noteDeleteBody: 'এই নোটটি এই ডিভাইস ও আপনার ক্লাউড অ্যাকাউন্ট থেকে স্থায়ীভাবে মুছে যাবে।',
+    noteEditedAt: 'সম্পাদিত',
+    noteCloseAndSave: 'সেভ ও বন্ধ',
+    noteCompletedCount: 'সম্পন্ন',
+    noteAllLabels: 'সব লেবেল',
 
     settingsTitle: 'সেটিংস',
     sectionGeneral: 'সাধারণ',

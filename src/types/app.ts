@@ -1,6 +1,6 @@
 export type LanguageCode = 'en' | 'bn';
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type TabId = 'home' | 'downloads' | 'aihub' | 'myapps' | 'vpn' | 'settings';
+export type TabId = 'home' | 'downloads' | 'aihub' | 'notebook' | 'myapps' | 'vpn' | 'settings';
 export type DownloadType = 'image' | 'media' | 'document' | 'other';
 export type DownloadQuality = 'best' | '8k' | '4k' | '1080p' | '720p' | '480p' | 'audio' | 'thumbnail';
 export type AiServiceId = string;
@@ -39,6 +39,39 @@ export interface WebAppItem {
   url: string;
   color: string;
   iconUrl?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type NoteColorId =
+  | 'default'
+  | 'coral'
+  | 'peach'
+  | 'sand'
+  | 'mint'
+  | 'sage'
+  | 'fog'
+  | 'storm'
+  | 'dusk'
+  | 'blossom'
+  | 'clay';
+
+export interface NoteChecklistItem {
+  id: string;
+  text: string;
+  checked: boolean;
+}
+
+export interface NotebookNote {
+  id: string;
+  title: string;
+  content: string;
+  isChecklist: boolean;
+  items: NoteChecklistItem[];
+  color: NoteColorId;
+  pinned: boolean;
+  archived: boolean;
+  labels: string[];
   createdAt: number;
   updatedAt: number;
 }

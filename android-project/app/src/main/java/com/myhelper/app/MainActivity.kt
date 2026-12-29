@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -90,6 +91,7 @@ import com.myhelper.app.feature.downloads.YtDlpEngine
 import com.myhelper.app.feature.home.HomeScreen
 import com.myhelper.app.feature.myapps.MyAppsScreen
 import com.myhelper.app.feature.myapps.WebAppFullScreenView
+import com.myhelper.app.feature.notebook.NotebookScreen
 import com.myhelper.app.feature.settings.SettingsScreen
 import com.myhelper.app.feature.vpn.VpnScreen
 import com.myhelper.app.ui.components.FloatingPillBottomBar
@@ -131,6 +133,7 @@ class MainActivity : AppCompatActivity() {
             val downloads by db.downloadDao().observeAll().collectAsState(initial = emptyList())
             val webApps by db.webAppDao().observeAll().collectAsState(initial = emptyList())
             val customAis by db.customAiDao().observeAll().collectAsState(initial = emptyList())
+            val notebookNotes by db.notebookNoteDao().observeAll().collectAsState(initial = emptyList())
             val scope = rememberCoroutineScope()
             val drawerState = rememberDrawerState(DrawerValue.Closed)
 
@@ -288,6 +291,7 @@ class MainActivity : AppCompatActivity() {
                                             Triple(HelperTab.Home.name, R.string.nav_home, Icons.Rounded.Home),
                                             Triple(HelperTab.Downloads.name, R.string.nav_downloads, Icons.Rounded.Download),
                                             Triple(HelperTab.AiHub.name, R.string.nav_ai_hub, Icons.Rounded.AutoAwesome),
+                                            Triple(HelperTab.Notebook.name, R.string.nav_notebook, Icons.Rounded.StickyNote2),
                                             Triple(HelperTab.MyApps.name, R.string.nav_my_apps, Icons.Rounded.GridView),
                                             Triple(HelperTab.Vpn.name, R.string.nav_vpn, Icons.Rounded.Shield),
                                             Triple("Settings", R.string.nav_settings, Icons.Rounded.Settings)
@@ -398,6 +402,13 @@ class MainActivity : AppCompatActivity() {
                                             onAddCustomAi = { entity -> scope.launch { db.customAiDao().insert(entity) } },
                                             onDeleteCustomAi = { id -> scope.launch { db.customAiDao().deleteById(id) } },
                                             onLaunchWebApp = { app -> launchedWebApp = app },
+                                            onOpenMenu = { scope.launch { drawerState.open() } }
+                                        )
+
+                                        HelperTab.Notebook.name -> NotebookScreen(
+                                            notes = notebookNotes,
+                                            onUpsertNote = { entity -> scope.launch { db.notebookNoteDao().upsert(entity) } },
+                                            onDeleteNote = { id -> scope.launch { db.notebookNoteDao().deleteById(id) } },
                                             onOpenMenu = { scope.launch { drawerState.open() } }
                                         )
 

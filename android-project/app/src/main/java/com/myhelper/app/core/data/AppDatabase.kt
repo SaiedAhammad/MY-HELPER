@@ -51,6 +51,21 @@ data class CustomAiEntity(
     val createdAt: Long
 )
 
+@Entity(tableName = "notebook_notes")
+data class NotebookNoteEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val content: String,
+    val isChecklist: Boolean,
+    val itemsJson: String,
+    val colorId: String,
+    val pinned: Boolean,
+    val archived: Boolean,
+    val labelsCsv: String,
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
 @Dao
 interface DownloadDao {
     @Query("SELECT * FROM downloads ORDER BY createdAt DESC")
@@ -99,15 +114,28 @@ interface CustomAiDao {
     suspend fun deleteById(id: String)
 }
 
+@Dao
+interface NotebookNoteDao {
+    @Query("SELECT * FROM notebook_notes ORDER BY updatedAt DESC")
+    fun observeAll(): Flow<List<NotebookNoteEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(note: NotebookNoteEntity)
+
+    @Query("DELETE FROM notebook_notes WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
+
 @Database(
-    entities = [DownloadEntity::class, WebAppEntity::class, CustomAiEntity::class],
-    version = 2,
+    entities = [DownloadEntity::class, WebAppEntity::class, CustomAiEntity::class, NotebookNoteEntity::class],
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
     abstract fun webAppDao(): WebAppDao
     abstract fun customAiDao(): CustomAiDao
+    abstract fun notebookNoteDao(): NotebookNoteDao
 
     companion object {
         @Volatile
