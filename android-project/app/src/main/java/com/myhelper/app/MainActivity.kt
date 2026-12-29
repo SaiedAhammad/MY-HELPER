@@ -111,6 +111,7 @@ import com.myhelper.app.feature.notebook.NotebookScreen
 import com.myhelper.app.feature.settings.AppUpdateChecker
 import com.myhelper.app.feature.settings.ReleaseUpdateInfo
 import com.myhelper.app.feature.settings.SettingsScreen
+import com.myhelper.app.feature.tools.CalculatorFullScreen
 import com.myhelper.app.feature.vpn.VpnScreen
 import com.myhelper.app.ui.components.FloatingPillBottomBar
 import com.myhelper.app.ui.components.HelperTab
@@ -163,6 +164,7 @@ class MainActivity : AppCompatActivity() {
             var selectedQuality by rememberSaveable { mutableStateOf(settings.defaultQuality) }
             var inputError by remember { mutableStateOf<String?>(null) }
             var launchedWebApp by remember { mutableStateOf(pinnedAppState.value) }
+            var showCalculator by rememberSaveable { mutableStateOf(false) }
 
             var probingInfo by remember { mutableStateOf(false) }
             var videoInfo by remember { mutableStateOf<VideoMetadata?>(null) }
@@ -325,6 +327,8 @@ class MainActivity : AppCompatActivity() {
                                 onExit = { launchedWebApp = null }
                             )
                         }
+                    } else if (showCalculator) {
+                        CalculatorFullScreen(onClose = { showCalculator = false })
                     } else {
                         ModalNavigationDrawer(
                             drawerState = drawerState,
@@ -444,6 +448,7 @@ class MainActivity : AppCompatActivity() {
                                             onAddOrUpdateApp = { entity -> scope.launch { db.webAppDao().insert(entity) } },
                                             onDeleteApp = { id -> scope.launch { db.webAppDao().deleteById(id) } },
                                             onLaunchWebApp = { app -> launchedWebApp = app },
+                                            onOpenCalculator = { showCalculator = true },
                                             onCheckUpdates = { triggerUpdateCheck(manualFeedback = true) },
                                             onOpenSettings = { currentRoute = "Settings" },
                                             onOpenMenu = { scope.launch { drawerState.open() } }

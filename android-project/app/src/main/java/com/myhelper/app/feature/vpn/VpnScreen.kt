@@ -135,7 +135,7 @@ fun VpnScreen(
 
     var showLocationsSheet by remember { mutableStateOf(false) }
     var locationSearch by remember { mutableStateOf("") }
-    var locationTab by remember { mutableStateOf(0) } // 0 = All, 1 = Favorites
+    var locationTab by remember { mutableStateOf(0) } // 0=All, 1=Americas, 2=Europe, 3=Asia, 4=Favorites
     var showMoreTools by remember { mutableStateOf(false) }
 
     var dnsPreset by remember { mutableStateOf(vpnPrefs.dnsPreset) }
@@ -1068,11 +1068,19 @@ fun VpnScreen(
             val filtered = remember(allServers, locationSearch, locationTab, favoriteIds) {
                 val query = locationSearch.trim().lowercase()
                 allServers.filter { srv ->
-                    val matchesTab = if (locationTab == 1) srv.id in favoriteIds else true
+                    val region = VpnGateRepository.regionOf(srv.countryCode)
+                    val matchesTab = when (locationTab) {
+                        1 -> region == "Americas"
+                        2 -> region == "Europe"
+                        3 -> region == "Asia" || region == "Oceania"
+                        4 -> srv.id in favoriteIds
+                        else -> true
+                    }
                     val matchesQuery = query.isEmpty() ||
                         srv.name.lowercase().contains(query) ||
                         srv.countryName.lowercase().contains(query) ||
-                        srv.ip.lowercase().contains(query)
+                        srv.ip.lowercase().contains(query) ||
+                        region.lowercase().contains(query)
                     matchesTab && matchesQuery
                 }
             }
@@ -1146,7 +1154,13 @@ fun VpnScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val americasCount = remember(allServers) { allServers.count { VpnGateRepository.regionOf(it.countryCode) == "Americas" } }
+                    val europeCount = remember(allServers) { allServers.count { VpnGateRepository.regionOf(it.countryCode) == "Europe" } }
+                    val asiaCount = remember(allServers) { allServers.count { val r = VpnGateRepository.regionOf(it.countryCode); r == "Asia" || r == "Oceania" } }
                     FilterChip(
                         selected = locationTab == 0,
                         onClick = { locationTab = 0 },
@@ -1155,7 +1169,22 @@ fun VpnScreen(
                     FilterChip(
                         selected = locationTab == 1,
                         onClick = { locationTab = 1 },
-                        label = { Text("Favorites (${allServers.count { it.id in favoriteIds }})") }
+                        label = { Text("Americas ($americasCount)") }
+                    )
+                    FilterChip(
+                        selected = locationTab == 2,
+                        onClick = { locationTab = 2 },
+                        label = { Text("Europe ($europeCount)") }
+                    )
+                    FilterChip(
+                        selected = locationTab == 3,
+                        onClick = { locationTab = 3 },
+                        label = { Text("Asia ($asiaCount)") }
+                    )
+                    FilterChip(
+                        selected = locationTab == 4,
+                        onClick = { locationTab = 4 },
+                        label = { Text("★ (${allServers.count { it.id in favoriteIds }})") }
                     )
                 }
 

@@ -23,11 +23,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
@@ -36,12 +40,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -54,18 +59,24 @@ import com.myhelper.app.R
 import com.myhelper.app.core.data.WebAppEntity
 import com.myhelper.app.feature.myapps.MyAppsSection
 import com.myhelper.app.feature.tools.AnalyzeDocsToolContent
+import com.myhelper.app.feature.tools.ImageResizerToolContent
 import com.myhelper.app.feature.tools.LiveTranslatorToolContent
+import com.myhelper.app.feature.tools.PdfToolsContent
 import com.myhelper.app.feature.tools.PictureTranslatorToolContent
 import com.myhelper.app.feature.tools.ProEnglishToolContent
 import com.myhelper.app.feature.tools.ScreenTranslatorToolContent
+import com.myhelper.app.feature.tools.TextTranslatorToolContent
 import com.myhelper.app.ui.components.AnimatedRobotBadge
 
 private enum class HomeToolSubView {
     MyApps,
+    TextTranslator,
     LiveTranslator,
     PictureTranslator,
     ProEnglish,
     ScreenTranslator,
+    PdfTools,
+    ImageResizer,
     AnalyzeDocs
 }
 
@@ -76,6 +87,7 @@ fun HomeScreen(
     onAddOrUpdateApp: (WebAppEntity) -> Unit,
     onDeleteApp: (String) -> Unit,
     onLaunchWebApp: (WebAppEntity) -> Unit,
+    onOpenCalculator: () -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenMenu: () -> Unit
@@ -86,10 +98,13 @@ fun HomeScreen(
     if (subView != null) {
         val titleRes = when (subView) {
             HomeToolSubView.MyApps -> R.string.nav_my_apps
+            HomeToolSubView.TextTranslator -> R.string.tool_text_translator
             HomeToolSubView.LiveTranslator -> R.string.tool_live_translator
             HomeToolSubView.PictureTranslator -> R.string.tool_picture_translator
             HomeToolSubView.ProEnglish -> R.string.tool_pro_english
             HomeToolSubView.ScreenTranslator -> R.string.tool_screen_translator
+            HomeToolSubView.PdfTools -> R.string.tool_pdf_tools
+            HomeToolSubView.ImageResizer -> R.string.tool_image_resizer
             HomeToolSubView.AnalyzeDocs -> R.string.tool_analyze_docs
         }
 
@@ -172,10 +187,13 @@ fun HomeScreen(
                         )
                     }
                 }
+                HomeToolSubView.TextTranslator -> TextTranslatorToolContent()
                 HomeToolSubView.LiveTranslator -> LiveTranslatorToolContent()
                 HomeToolSubView.PictureTranslator -> PictureTranslatorToolContent()
                 HomeToolSubView.ProEnglish -> ProEnglishToolContent()
                 HomeToolSubView.ScreenTranslator -> ScreenTranslatorToolContent()
+                HomeToolSubView.PdfTools -> PdfToolsContent()
+                HomeToolSubView.ImageResizer -> ImageResizerToolContent()
                 HomeToolSubView.AnalyzeDocs -> AnalyzeDocsToolContent()
             }
         }
@@ -280,44 +298,48 @@ fun HomeScreen(
             ) {
                 CompactToolCard(
                     modifier = Modifier.weight(1f),
-                    title = stringResource(R.string.nav_my_apps),
-                    subtitle = stringResource(R.string.tool_my_apps_desc),
-                    icon = Icons.Rounded.Apps,
-                    accent = Color(0xFF147D83),
-                    badge = if (webApps.isNotEmpty()) webApps.size.toString() else null,
-                    onClick = { subViewName = HomeToolSubView.MyApps.name }
+                    title = stringResource(R.string.tool_calculator),
+                    subtitle = stringResource(R.string.tool_calculator_desc),
+                    icon = Icons.Rounded.Calculate,
+                    gradStart = Color(0xFFFFB347),
+                    gradEnd = Color(0xFFFF6B00),
+                    badge = null,
+                    onClick = onOpenCalculator
                 )
+                CompactToolCard(
+                    modifier = Modifier.weight(1f),
+                    title = stringResource(R.string.tool_text_translator),
+                    subtitle = stringResource(R.string.tool_text_translator_desc),
+                    icon = Icons.Rounded.SwapHoriz,
+                    gradStart = Color(0xFF22D3EE),
+                    gradEnd = Color(0xFF2563EB),
+                    badge = null,
+                    onClick = { subViewName = HomeToolSubView.TextTranslator.name }
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 CompactToolCard(
                     modifier = Modifier.weight(1f),
                     title = stringResource(R.string.tool_live_translator),
                     subtitle = stringResource(R.string.tool_live_translator_card_desc),
                     icon = Icons.Rounded.Translate,
-                    accent = Color(0xFF0E7490),
+                    gradStart = Color(0xFF2DD4BF),
+                    gradEnd = Color(0xFF0E7490),
                     badge = null,
                     onClick = { subViewName = HomeToolSubView.LiveTranslator.name }
                 )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
                 CompactToolCard(
                     modifier = Modifier.weight(1f),
                     title = stringResource(R.string.tool_picture_translator),
                     subtitle = stringResource(R.string.tool_picture_translator_desc),
                     icon = Icons.Rounded.Image,
-                    accent = Color(0xFF0284C7),
+                    gradStart = Color(0xFF38BDF8),
+                    gradEnd = Color(0xFF4F46E5),
                     badge = null,
                     onClick = { subViewName = HomeToolSubView.PictureTranslator.name }
-                )
-                CompactToolCard(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(R.string.tool_screen_translator),
-                    subtitle = stringResource(R.string.tool_screen_translator_desc),
-                    icon = Icons.Rounded.Crop,
-                    accent = Color(0xFF7C3AED),
-                    badge = null,
-                    onClick = { subViewName = HomeToolSubView.ScreenTranslator.name }
                 )
             }
             Row(
@@ -326,21 +348,73 @@ fun HomeScreen(
             ) {
                 CompactToolCard(
                     modifier = Modifier.weight(1f),
+                    title = stringResource(R.string.tool_screen_translator),
+                    subtitle = stringResource(R.string.tool_screen_translator_desc),
+                    icon = Icons.Rounded.Crop,
+                    gradStart = Color(0xFFA78BFA),
+                    gradEnd = Color(0xFF6D28D9),
+                    badge = null,
+                    onClick = { subViewName = HomeToolSubView.ScreenTranslator.name }
+                )
+                CompactToolCard(
+                    modifier = Modifier.weight(1f),
+                    title = stringResource(R.string.tool_pdf_tools),
+                    subtitle = stringResource(R.string.tool_pdf_tools_desc),
+                    icon = Icons.Rounded.PictureAsPdf,
+                    gradStart = Color(0xFFFB7185),
+                    gradEnd = Color(0xFFDC2626),
+                    badge = null,
+                    onClick = { subViewName = HomeToolSubView.PdfTools.name }
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CompactToolCard(
+                    modifier = Modifier.weight(1f),
+                    title = stringResource(R.string.tool_image_resizer),
+                    subtitle = stringResource(R.string.tool_image_resizer_desc),
+                    icon = Icons.Rounded.PhotoSizeSelectLarge,
+                    gradStart = Color(0xFFF472B6),
+                    gradEnd = Color(0xFF9333EA),
+                    badge = null,
+                    onClick = { subViewName = HomeToolSubView.ImageResizer.name }
+                )
+                CompactToolCard(
+                    modifier = Modifier.weight(1f),
                     title = stringResource(R.string.tool_pro_english),
                     subtitle = stringResource(R.string.tool_pro_english_desc),
                     icon = Icons.Rounded.AutoAwesome,
-                    accent = Color(0xFF059669),
+                    gradStart = Color(0xFF34D399),
+                    gradEnd = Color(0xFF059669),
                     badge = null,
                     onClick = { subViewName = HomeToolSubView.ProEnglish.name }
                 )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 CompactToolCard(
                     modifier = Modifier.weight(1f),
                     title = stringResource(R.string.tool_analyze_docs),
                     subtitle = stringResource(R.string.tool_analyze_docs_desc),
                     icon = Icons.Rounded.Description,
-                    accent = Color(0xFF4F46E5),
+                    gradStart = Color(0xFF818CF8),
+                    gradEnd = Color(0xFF4338CA),
                     badge = null,
                     onClick = { subViewName = HomeToolSubView.AnalyzeDocs.name }
+                )
+                CompactToolCard(
+                    modifier = Modifier.weight(1f),
+                    title = stringResource(R.string.nav_my_apps),
+                    subtitle = stringResource(R.string.tool_my_apps_desc),
+                    icon = Icons.Rounded.Apps,
+                    gradStart = Color(0xFF5EEAD4),
+                    gradEnd = Color(0xFF0F766E),
+                    badge = if (webApps.isNotEmpty()) webApps.size.toString() else null,
+                    onClick = { subViewName = HomeToolSubView.MyApps.name }
                 )
             }
         }
@@ -411,10 +485,12 @@ private fun CompactToolCard(
     title: String,
     subtitle: String,
     icon: ImageVector,
-    accent: Color,
+    gradStart: Color,
+    gradEnd: Color,
     badge: String?,
     onClick: () -> Unit
 ) {
+    val iconShape = RoundedCornerShape(16.dp)
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(22.dp))
@@ -429,18 +505,51 @@ private fun CompactToolCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Glossy multi-stop gradient squircle with top glass specular highlight & glow
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(accent),
+                    .size(48.dp)
+                    .shadow(
+                        elevation = 10.dp,
+                        shape = iconShape,
+                        ambientColor = gradEnd.copy(alpha = 0.55f),
+                        spotColor = gradEnd.copy(alpha = 0.65f)
+                    )
+                    .clip(iconShape)
+                    .background(Brush.linearGradient(listOf(gradStart, gradEnd)))
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.55f),
+                                Color.White.copy(alpha = 0.12f)
+                            )
+                        ),
+                        shape = iconShape
+                    ),
                 contentAlignment = Alignment.Center
             ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(24.dp)
+                        .clip(RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.44f),
+                                    Color.White.copy(alpha = 0.10f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
             if (!badge.isNullOrBlank()) {

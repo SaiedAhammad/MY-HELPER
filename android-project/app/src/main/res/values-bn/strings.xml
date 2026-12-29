@@ -269,4 +269,12 @@
     <string name="note_tab_trash">ট্র্যাশ</string>
     <string name="note_tab_locked">লকড</string>
     <string name="note_reminder_channel">নোট রিমাইন্ডার</string>
+    <string name="tool_text_translator">টেক্সট ট্রান্সলেটর</string>
+    <string name="tool_text_translator_desc">লিখে বা পেস্ট করে দ্রুত অনুবাদ (২২+ ভাষা)</string>
+    <string name="tool_calculator">ক্যালকুলেটর</string>
+    <string name="tool_calculator_desc">সায়েন্টিফিক, হিস্ট্রি, কারেন্সি ও ইউনিট</string>
+    <string name="tool_pdf_tools">PDF টুলস</string>
+    <string name="tool_pdf_tools_desc">ছবি → PDF, মার্জ ও কমপ্রেস</string>
+    <string name="tool_image_resizer">ইমেজ রিসাইজার</string>
+    <string name="tool_image_resizer_desc">ছবির সাইজ ও কোয়ালিটি কমান/বদলাতে</string>
 </resources>

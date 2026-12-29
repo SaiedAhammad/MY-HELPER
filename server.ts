@@ -422,18 +422,43 @@ async function startServer() {
         });
       }
 
-      candidates.sort((a, b) => (b.speedMbps * 10 - b.pingMs) - (a.speedMbps * 10 - a.pingMs));
+      const AMERICAS = new Set(['US', 'CA', 'BR', 'MX', 'AR', 'CL', 'CO', 'PE', 'UY', 'EC']);
+      const EUROPE = new Set([
+        'GB', 'UK', 'DE', 'FR', 'NL', 'CH', 'SE', 'NO', 'FI', 'ES', 'IT', 'PL',
+        'IE', 'AT', 'BE', 'DK', 'PT', 'CZ', 'RO', 'HU', 'GR', 'UA', 'BG', 'SK',
+      ]);
+      const OCEANIA = new Set(['AU', 'NZ']);
+      const CAPPED = new Set(['JP', 'KR']);
+      const scoreCountry = (code: string) => {
+        if (code === 'US' || code === 'CA') return 4;
+        if (EUROPE.has(code)) return 3;
+        if (AMERICAS.has(code) || OCEANIA.has(code)) return 2;
+        if (CAPPED.has(code)) return 0;
+        return 1;
+      };
+
+      candidates.sort((a, b) => {
+        const diff = scoreCountry(b.countryCode) - scoreCountry(a.countryCode);
+        if (diff !== 0) return diff;
+        return (b.speedMbps * 8 - b.pingMs) - (a.speedMbps * 8 - a.pingMs);
+      });
+
+      const MAX_TOTAL = 40;
       const picked = new Map<string, (typeof candidates)[number]>();
-      for (const s of candidates) {
-        if (picked.size >= 20) break;
-        if (![...picked.values()].some((x) => x.countryCode === s.countryCode)) {
-          picked.set(s.id, s);
-        }
-      }
-      for (const s of candidates) {
-        if (picked.size >= 20) break;
-        if (!picked.has(s.id)) picked.set(s.id, s);
-      }
+      const counts = new Map<string, number>();
+      const tryPick = (s: (typeof candidates)[number]) => {
+        if (picked.size >= MAX_TOTAL || picked.has(s.id)) return;
+        const c = s.countryCode;
+        const cap = CAPPED.has(c) ? 2 : scoreCountry(c) >= 3 ? 5 : 3;
+        const cur = counts.get(c) || 0;
+        if (cur >= cap) return;
+        picked.set(s.id, s);
+        counts.set(c, cur + 1);
+      };
+
+      for (const s of candidates) if (scoreCountry(s.countryCode) >= 2) tryPick(s);
+      for (const s of candidates) if (!CAPPED.has(s.countryCode)) tryPick(s);
+      for (const s of candidates) if (CAPPED.has(s.countryCode)) tryPick(s);
 
       res.json({ servers: [...picked.values()] });
     } catch (err) {

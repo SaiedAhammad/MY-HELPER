@@ -927,7 +927,7 @@ private fun NoteEditorDialog(
                                     if (extras.locked) {
                                         extras = extras.copy(locked = false)
                                     } else if (NoteExtrasHelper.hasVaultPin(context)) {
-                                        extras = extras.copy(locked = true, pinned = false)
+                                        extras = extras.copy(locked = true)
                                         pinned = false
                                         Toast.makeText(context, "Note locked in vault", Toast.LENGTH_SHORT).show()
                                     } else {

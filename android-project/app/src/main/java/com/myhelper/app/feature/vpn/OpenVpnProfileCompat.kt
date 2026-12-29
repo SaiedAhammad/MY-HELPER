@@ -34,6 +34,7 @@ internal object OpenVpnProfileCompat {
         "down",
         "ip-win32",
         "dhcp-option-windows",
+        "windows-driver",
         "setenv"
     )
 
@@ -94,7 +95,7 @@ internal object OpenVpnProfileCompat {
                 dir == TLS_CIPHERSUITES -> Unit
                 dir in DESKTOP_ONLY_DIRECTIVES -> Unit
                 dir == "resolv-retry" && line.trim().lowercase().endsWith("infinite") -> {
-                    kept.add("resolv-retry 2$lineEnding")
+                    kept.add("resolv-retry 3$lineEnding")
                 }
                 dir == "connect-retry" -> {
                     kept.add("connect-retry 2 5$lineEnding")
@@ -127,7 +128,7 @@ internal object OpenVpnProfileCompat {
             kept.add("$DATA_CIPHERS_FALLBACK ${legacyCipher ?: "AES-128-CBC"}$lineEnding")
         }
         if (!hasServerPollTimeout) {
-            kept.add("$SERVER_POLL_TIMEOUT 5$lineEnding")
+            kept.add("$SERVER_POLL_TIMEOUT 12$lineEnding")
         }
         if (!hasConnectRetryMax) {
             kept.add("$CONNECT_RETRY_MAX 1$lineEnding")

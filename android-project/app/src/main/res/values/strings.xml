@@ -269,4 +269,12 @@
     <string name="note_tab_trash">Trash</string>
     <string name="note_tab_locked">Locked</string>
     <string name="note_reminder_channel">Note Reminders</string>
+    <string name="tool_text_translator">Text Translator</string>
+    <string name="tool_text_translator_desc">Instant text-to-text translate (22+ languages)</string>
+    <string name="tool_calculator">Calculator</string>
+    <string name="tool_calculator_desc">Scientific, history, currency &amp; unit converter</string>
+    <string name="tool_pdf_tools">PDF Tools</string>
+    <string name="tool_pdf_tools_desc">Image to PDF, merge &amp; compress</string>
+    <string name="tool_image_resizer">Image Resizer</string>
+    <string name="tool_image_resizer_desc">Resize &amp; compress JPG, WebP, PNG</string>
 </resources>

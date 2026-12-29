@@ -32,9 +32,41 @@ object VpnGateRepository {
     private const val KEYSTORE_ALIAS = "myhelper_vpn_profiles_key"
     private const val CACHE_FILE = "vpn_servers_cache.enc"
     private const val IMPORTED_FILE = "vpn_imported_profiles.enc"
-    private const val MAX_SERVERS = 40
-    private const val MAX_PROBE_CANDIDATES = 48
-    private const val TCP_PROBE_TIMEOUT_MS = 1600
+    private const val MAX_SERVERS = 60
+    private const val MAX_PROBE_CANDIDATES = 110
+    private const val MAX_JP_KR_SERVERS = 2
+    private const val TCP_PROBE_TIMEOUT_MS = 1800
+
+    private val AMERICAS_CODES = setOf("US", "CA", "BR", "MX", "AR", "CL", "CO", "PE", "UY", "EC", "PA")
+    private val EUROPE_CODES = setOf(
+        "GB", "UK", "DE", "FR", "NL", "CH", "SE", "NO", "FI", "ES", "IT", "PL",
+        "IE", "AT", "BE", "DK", "PT", "CZ", "RO", "HU", "GR", "UA", "BG", "SK",
+        "HR", "RS", "LT", "LV", "EE", "LU", "SI", "IS"
+    )
+    private val OCEANIA_CODES = setOf("AU", "NZ")
+    private val PRIORITY_WEST_CODES = setOf("US", "CA", "GB", "UK", "DE", "FR", "NL", "CH", "SE", "ES", "IT", "PL", "IE", "AU")
+    private val CAPPED_ASIAN_CODES = setOf("JP", "KR")
+
+    fun regionOf(countryCode: String): String {
+        val code = countryCode.uppercase()
+        return when {
+            code in AMERICAS_CODES -> "Americas"
+            code in EUROPE_CODES -> "Europe"
+            code in OCEANIA_CODES -> "Oceania"
+            else -> "Asia"
+        }
+    }
+
+    private fun countryPriorityScore(countryCode: String): Int {
+        val code = countryCode.uppercase()
+        return when {
+            code == "US" || code == "CA" -> 4
+            code in EUROPE_CODES -> 3
+            code in AMERICAS_CODES || code in OCEANIA_CODES -> 2
+            code in CAPPED_ASIAN_CODES -> 0
+            else -> 1
+        }
+    }
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -124,7 +156,7 @@ object VpnGateRepository {
     fun buildFailoverQueue(
         preferred: VpnServer?,
         allServers: List<VpnServer>,
-        maxCount: Int = 5
+        maxCount: Int = 6
     ): List<VpnServer> {
         val result = ArrayList<VpnServer>(maxCount)
         val seen = HashSet<String>()
@@ -132,16 +164,19 @@ object VpnGateRepository {
             result.add(preferred)
             seen.add(preferred.id)
         }
-        // Only auto-failover onto public relays if preferred isn't an imported custom config or if user has other public servers
         if (preferred?.isImported == true) {
             return result
         }
+        val preferredCountry = preferred?.countryCode?.uppercase()
+        val preferredRegion = preferred?.let { regionOf(it.countryCode) }
         val rankedBackups = allServers
             .asSequence()
             .filter { !it.isImported && it.id !in seen }
             .sortedWith(
                 compareByDescending<VpnServer> { it.reachable }
-                    .thenByDescending { it.protocol == "TCP" } // TCP relays bypass UDP carrier drops
+                    .thenByDescending { it.protocol == "TCP" }
+                    .thenByDescending { preferredCountry != null && it.countryCode.uppercase() == preferredCountry }
+                    .thenByDescending { preferredRegion != null && regionOf(it.countryCode) == preferredRegion }
                     .thenBy { it.pingMs }
                     .thenByDescending { it.speedMbps }
             )
@@ -155,44 +190,83 @@ object VpnGateRepository {
 
     private suspend fun probeReachability(candidates: List<VpnServer>): List<VpnServer> = coroutineScope {
         val top = candidates.take(MAX_PROBE_CANDIDATES)
+        val semaphore = kotlinx.coroutines.sync.Semaphore(22)
         val probed = top.map { server ->
             async(Dispatchers.IO) {
-                val rtt = probeTcpPort(server.ip, server.port, TCP_PROBE_TIMEOUT_MS)
-                if (rtt != null) {
-                    server.copy(pingMs = rtt.coerceIn(1, 999), reachable = true)
-                } else if (server.protocol == "UDP") {
-                    // For UDP relays, probe common OpenVPN/HTTPS port or ICMP proxy check on host:443/80 to verify host is alive
-                    val hostAlive = probeTcpPort(server.ip, 443, 1100) ?: probeTcpPort(server.ip, 995, 1100)
-                    server.copy(
-                        pingMs = (hostAlive ?: server.pingMs).coerceIn(1, 999),
-                        reachable = hostAlive != null
-                    )
-                } else {
-                    server.copy(reachable = false)
+                semaphore.acquire()
+                try {
+                    if (server.protocol == "TCP") {
+                        val rtt = probeTcpPort(server.ip, server.port, TCP_PROBE_TIMEOUT_MS)
+                        if (rtt != null) {
+                            server.copy(pingMs = rtt.coerceIn(1, 999), reachable = true)
+                        } else {
+                            server.copy(reachable = false)
+                        }
+                    } else {
+                        // UDP relay: check common TCP listener or HTTPS port to confirm host is online
+                        val hostAlive = probeTcpPort(server.ip, 443, 1200)
+                            ?: probeTcpPort(server.ip, 1194, 1000)
+                            ?: probeTcpPort(server.ip, 995, 1000)
+                        server.copy(
+                            pingMs = (hostAlive ?: server.pingMs).coerceIn(1, 999),
+                            reachable = hostAlive != null
+                        )
+                    }
+                } finally {
+                    semaphore.release()
                 }
             }
         }.awaitAll()
 
         val sorted = probed.sortedWith(
             compareByDescending<VpnServer> { it.reachable }
+                .thenByDescending { countryPriorityScore(it.countryCode) }
+                .thenByDescending { it.protocol == "TCP" }
                 .thenBy { it.pingMs }
                 .thenByDescending { it.speedMbps }
         )
-        val reachableOnly = sorted.filter { it.reachable }
-        // Keep diverse countries and up to MAX_SERVERS, prioritizing reachable relays
-        val pool = if (reachableOnly.size >= 5) reachableOnly else sorted
+
         val selected = LinkedHashMap<String, VpnServer>()
-        for ((_, countryGroup) in pool.groupBy { it.countryCode }) {
-            for (srv in countryGroup.take(3)) {
-                if (selected.size >= MAX_SERVERS) break
-                selected[srv.id] = srv
+        val perCountryCounts = HashMap<String, Int>()
+
+        fun canAdd(srv: VpnServer): Boolean {
+            val code = srv.countryCode.uppercase()
+            val count = perCountryCounts[code] ?: 0
+            val cap = when {
+                code in CAPPED_ASIAN_CODES -> MAX_JP_KR_SERVERS
+                code in PRIORITY_WEST_CODES -> 6
+                code in EUROPE_CODES || code in AMERICAS_CODES -> 4
+                else -> 3
             }
+            return count < cap
         }
-        for (srv in pool) {
-            if (selected.size >= MAX_SERVERS) break
-            selected.putIfAbsent(srv.id, srv)
+
+        fun tryAdd(srv: VpnServer) {
+            if (selected.size >= MAX_SERVERS || srv.id in selected) return
+            if (!canAdd(srv)) return
+            val code = srv.countryCode.uppercase()
+            selected[srv.id] = srv
+            perCountryCounts[code] = (perCountryCounts[code] ?: 0) + 1
         }
-        selected.values.toList()
+
+        val reachableFirst = sorted.filter { it.reachable }
+        // Pass 1: Reachable Americas, Europe, and Oceania
+        reachableFirst.filter { countryPriorityScore(it.countryCode) >= 2 }.forEach { tryAdd(it) }
+        // Pass 2: Reachable other regions (non JP/KR)
+        reachableFirst.filter { it.countryCode.uppercase() !in CAPPED_ASIAN_CODES }.forEach { tryAdd(it) }
+        // Pass 3: Even unprobed Americas/Europe servers so user always has US/CA/EU options to try
+        sorted.filter { countryPriorityScore(it.countryCode) >= 2 }.forEach { tryAdd(it) }
+        // Pass 4: Up to 2 JP and 2 KR reachable relays at the end
+        reachableFirst.filter { it.countryCode.uppercase() in CAPPED_ASIAN_CODES }.forEach { tryAdd(it) }
+        // Pass 5: Any remaining non-JP/KR servers up to MAX_SERVERS
+        sorted.filter { it.countryCode.uppercase() !in CAPPED_ASIAN_CODES }.forEach { tryAdd(it) }
+
+        selected.values.sortedWith(
+            compareByDescending<VpnServer> { countryPriorityScore(it.countryCode) }
+                .thenByDescending { it.reachable }
+                .thenByDescending { it.protocol == "TCP" }
+                .thenBy { it.pingMs }
+        )
     }
 
     private fun probeTcpPort(host: String, port: Int, timeoutMs: Int): Int? {
@@ -254,21 +328,38 @@ object VpnGateRepository {
             )
         }
 
-        // Pre-sort diverse candidates for TCP reachability probing
+        // Pre-sort so Americas, Europe & Oceania ALWAYS get probed before JP/KR flood the queue
         val ordered = LinkedHashMap<String, VpnServer>()
-        val byRank = candidates.sortedByDescending {
-            (if (it.protocol == "TCP") 250 else 0) + it.speedMbps * 8 - it.pingMs
-        }
-        for ((_, group) in byRank.groupBy { it.countryCode }) {
-            for (item in group.take(3)) {
-                if (ordered.size >= MAX_PROBE_CANDIDATES) break
-                ordered[item.id] = item
+        val byRegionAndRank = candidates.sortedWith(
+            compareByDescending<VpnServer> { countryPriorityScore(it.countryCode) }
+                .thenByDescending { it.protocol == "TCP" }
+                .thenBy { it.pingMs }
+                .thenByDescending { it.speedMbps }
+        )
+
+        val perCountryCounts = HashMap<String, Int>()
+        fun tryQueue(item: VpnServer) {
+            if (ordered.size >= MAX_PROBE_CANDIDATES || item.id in ordered) return
+            val code = item.countryCode.uppercase()
+            val cur = perCountryCounts[code] ?: 0
+            val cap = when {
+                code in CAPPED_ASIAN_CODES -> 4
+                code in PRIORITY_WEST_CODES -> 10
+                code in EUROPE_CODES || code in AMERICAS_CODES -> 6
+                else -> 4
             }
+            if (cur >= cap) return
+            ordered[item.id] = item
+            perCountryCounts[code] = cur + 1
         }
-        for (item in byRank) {
-            if (ordered.size >= MAX_PROBE_CANDIDATES) break
-            ordered.putIfAbsent(item.id, item)
-        }
+
+        // Include ALL Americas/Europe/Oceania candidates first
+        byRegionAndRank.filter { countryPriorityScore(it.countryCode) >= 2 }.forEach { tryQueue(it) }
+        // Then other Asian countries (SG, IN, TH, VN, MY, ID, etc.)
+        byRegionAndRank.filter { countryPriorityScore(it.countryCode) == 1 }.forEach { tryQueue(it) }
+        // Finally a small cap of JP/KR
+        byRegionAndRank.filter { it.countryCode.uppercase() in CAPPED_ASIAN_CODES }.forEach { tryQueue(it) }
+
         return ordered.values.toList()
     }
 
