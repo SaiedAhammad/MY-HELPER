@@ -209,12 +209,12 @@ class MainActivity : AppCompatActivity() {
             }
 
             // Ensure App Lock background guard stays synced and active on launch if configured
-            LaunchedEffect(settings.appLockEnabled, settings.appLockPinHash, settings.appLockBiometric, settings.lockedAppPackages) {
+            LaunchedEffect(settings.appLockEnabled, settings.appLockPinHash, settings.appLockUseBiometric, settings.lockedAppPackages) {
                 AppLockPrefs.syncState(
                     context = this@MainActivity,
                     enabled = settings.appLockEnabled,
                     pinHash = settings.appLockPinHash,
-                    useBiometric = settings.appLockBiometric,
+                    useBiometric = settings.appLockUseBiometric,
                     lockedPackages = settings.lockedAppPackages
                 )
                 if (settings.appLockEnabled &&
