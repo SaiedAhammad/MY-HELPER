@@ -104,6 +104,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -149,6 +150,10 @@ fun VpnScreen(
     var totalUsedBytes by remember { mutableStateOf(vpnPrefs.totalBytesUsed) }
     var history by remember { mutableStateOf(vpnPrefs.getSessionHistory()) }
     var pendingQueue by remember { mutableStateOf<List<VpnServer>>(emptyList()) }
+    var pendingCredsFileName by remember { mutableStateOf<String?>(null) }
+    var pendingCredsOvpn by remember { mutableStateOf<String?>(null) }
+    var credsUsername by remember { mutableStateOf("") }
+    var credsPassword by remember { mutableStateOf("") }
 
     val rxSamples = remember { mutableStateListOf<Float>() }
     val txSamples = remember { mutableStateListOf<Float>() }
@@ -177,20 +182,34 @@ fun VpnScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val res = withContext(Dispatchers.IO) {
+                val readRes = withContext(Dispatchers.IO) {
                     runCatching {
                         val content = context.contentResolver.openInputStream(uri)?.use {
                             it.readBytes().toString(Charsets.UTF_8)
                         } ?: error("Cannot read file")
                         val fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "profile.ovpn"
-                        VpnGateRepository.addImportedProfile(context, fileName, content).getOrThrow()
+                        fileName to content
                     }
                 }
-                res.onSuccess { added ->
-                    importedServers = VpnGateRepository.loadImportedProfiles(context)
-                    selectedServerId = added.id
-                    vpnPrefs.selectedServerId = added.id
-                    Toast.makeText(context, R.string.vpn_profile_imported, Toast.LENGTH_SHORT).show()
+                readRes.onSuccess { (fileName, content) ->
+                    if (VpnGateRepository.requiresCredentials(content)) {
+                        pendingCredsFileName = fileName
+                        pendingCredsOvpn = content
+                        credsUsername = ""
+                        credsPassword = ""
+                    } else {
+                        val addRes = withContext(Dispatchers.IO) {
+                            VpnGateRepository.addImportedProfile(context, fileName, content)
+                        }
+                        addRes.onSuccess { added ->
+                            importedServers = VpnGateRepository.loadImportedProfiles(context)
+                            selectedServerId = added.id
+                            vpnPrefs.selectedServerId = added.id
+                            Toast.makeText(context, R.string.vpn_profile_imported, Toast.LENGTH_SHORT).show()
+                        }.onFailure { err ->
+                            Toast.makeText(context, err.message ?: "Import failed", Toast.LENGTH_LONG).show()
+                        }
+                    }
                 }.onFailure { err ->
                     Toast.makeText(context, err.message ?: "Import failed", Toast.LENGTH_LONG).show()
                 }
@@ -216,12 +235,20 @@ fun VpnScreen(
         }
     }
 
-    fun connectWithQueue(preferred: VpnServer, forceFailover: Boolean = autoFailover) {
+    fun connectWithQueue(
+        preferred: VpnServer,
+        forceFailover: Boolean = autoFailover,
+        strictCountryOnly: Boolean = true
+    ) {
         selectedServerId = preferred.id
         vpnPrefs.selectedServerId = preferred.id
         vpnPrefs.syncTunnelPolicy()
         val queue = if (forceFailover && !preferred.isImported) {
-            VpnGateRepository.buildFailoverQueue(preferred, allServers)
+            VpnGateRepository.buildFailoverQueue(
+                preferred = preferred,
+                allServers = allServers,
+                strictCountryOnly = strictCountryOnly
+            )
         } else {
             listOf(preferred)
         }
@@ -239,6 +266,7 @@ fun VpnScreen(
             .filter { !it.isImported }
             .sortedWith(
                 compareByDescending<VpnServer> { it.reachable }
+                    .thenByDescending { it.port == 443 }
                     .thenByDescending { it.protocol == "TCP" }
                     .thenBy { it.pingMs }
                     .thenByDescending { it.speedMbps }
@@ -246,7 +274,7 @@ fun VpnScreen(
             .firstOrNull()
             ?: allServers.firstOrNull()
         if (best != null) {
-            connectWithQueue(best, forceFailover = true)
+            connectWithQueue(best, forceFailover = true, strictCountryOnly = false)
         } else {
             refreshServers()
         }
@@ -276,7 +304,9 @@ fun VpnScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (liveServers.isEmpty()) refreshServers()
+        if (liveServers.isEmpty() || liveServers.none { it.id.startsWith("vb_") }) {
+            refreshServers()
+        }
     }
 
     LaunchedEffect(runtime.status) {
@@ -1330,6 +1360,78 @@ fun VpnScreen(
             },
             confirmButton = {
                 Button(onClick = { showAppPicker = false }) { Text(stringResource(R.string.done)) }
+            }
+        )
+    }
+
+    val pendingOvpn = pendingCredsOvpn
+    if (pendingOvpn != null) {
+        AlertDialog(
+            onDismissRequest = {
+                pendingCredsOvpn = null
+                pendingCredsFileName = null
+            },
+            title = { Text("OpenVPN Login") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${pendingCredsFileName ?: "Profile"} requires OpenVPN username & password (e.g. from Proton VPN Free or VPNBook).",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = credsUsername,
+                        onValueChange = { credsUsername = it },
+                        label = { Text("Username") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = credsPassword,
+                        onValueChange = { credsPassword = it },
+                        label = { Text("Password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = credsUsername.isNotBlank() && credsPassword.isNotBlank(),
+                    onClick = {
+                        val fileName = pendingCredsFileName ?: "profile.ovpn"
+                        val user = credsUsername.trim()
+                        val pass = credsPassword
+                        pendingCredsOvpn = null
+                        pendingCredsFileName = null
+                        scope.launch {
+                            val addRes = withContext(Dispatchers.IO) {
+                                VpnGateRepository.addImportedProfile(context, fileName, pendingOvpn, user, pass)
+                            }
+                            addRes.onSuccess { added ->
+                                importedServers = VpnGateRepository.loadImportedProfiles(context)
+                                selectedServerId = added.id
+                                vpnPrefs.selectedServerId = added.id
+                                Toast.makeText(context, R.string.vpn_profile_imported, Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                Toast.makeText(context, err.message ?: "Import failed", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.save))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingCredsOvpn = null
+                        pendingCredsFileName = null
+                    }
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
             }
         )
     }

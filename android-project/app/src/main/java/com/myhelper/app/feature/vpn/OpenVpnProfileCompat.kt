@@ -35,6 +35,7 @@ internal object OpenVpnProfileCompat {
         "ip-win32",
         "dhcp-option-windows",
         "windows-driver",
+        "fast-io",
         "setenv"
     )
 
@@ -94,11 +95,14 @@ internal object OpenVpnProfileCompat {
             when {
                 dir == TLS_CIPHERSUITES -> Unit
                 dir in DESKTOP_ONLY_DIRECTIVES -> Unit
+                dir == "dev" && line.trim().lowercase().startsWith("dev tun") -> {
+                    kept.add("dev tun$lineEnding")
+                }
                 dir == "resolv-retry" && line.trim().lowercase().endsWith("infinite") -> {
-                    kept.add("resolv-retry 3$lineEnding")
+                    kept.add("resolv-retry 1$lineEnding")
                 }
                 dir == "connect-retry" -> {
-                    kept.add("connect-retry 2 5$lineEnding")
+                    kept.add("connect-retry 1 2$lineEnding")
                 }
                 dir == TLS_CIPHER && suites.isNotEmpty() && !mergedIntoExisting -> {
                     mergedIntoExisting = true
@@ -128,7 +132,7 @@ internal object OpenVpnProfileCompat {
             kept.add("$DATA_CIPHERS_FALLBACK ${legacyCipher ?: "AES-128-CBC"}$lineEnding")
         }
         if (!hasServerPollTimeout) {
-            kept.add("$SERVER_POLL_TIMEOUT 12$lineEnding")
+            kept.add("$SERVER_POLL_TIMEOUT 6$lineEnding")
         }
         if (!hasConnectRetryMax) {
             kept.add("$CONNECT_RETRY_MAX 1$lineEnding")

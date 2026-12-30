@@ -590,6 +590,8 @@ struct EngineHandle
     JavaVM* vm = nullptr;
     jobject bridge = nullptr;
     std::string profile;
+    std::string username;
+    std::string password;
     // The client pointer is only valid for the duration of runConnect(). Every
     // reader takes client_mutex, and the worker clears the pointer under the
     // same mutex before the object is destroyed, so stop()/reconnect() can
@@ -684,7 +686,7 @@ void runConnect(std::shared_ptr<EngineHandle> handle)
         openvpn::ClientAPI::Config config;
         config.content = std::move(handle->profile);
         handle->profile.clear();
-        config.connTimeout = 18;
+        config.connTimeout = 10;
         config.googleDnsFallback = true;
         config.tlsCertProfileOverride = "legacy-default";
         config.enableLegacyAlgorithms = true;
@@ -710,11 +712,30 @@ void runConnect(std::shared_ptr<EngineHandle> handle)
             }
             else
             {
-                const auto status = client.connect();
-                if (status.error)
+                bool creds_ok = true;
+                if (!handle->username.empty() || !handle->password.empty())
                 {
-                    const std::string msg = status.message.empty() ? std::string("connection failed") : redact(status.message);
-                    sendEvent(env, handle->bridge, "CONNECT_ERROR", msg.c_str(), true, true);
+                    openvpn::ClientAPI::ProvideCreds creds;
+                    creds.username = handle->username;
+                    creds.password = handle->password;
+                    handle->username.clear();
+                    handle->password.clear();
+                    const auto cstat = client.provide_creds(creds);
+                    if (cstat.error)
+                    {
+                        creds_ok = false;
+                        const std::string msg = cstat.message.empty() ? std::string("credentials rejected") : redact(cstat.message);
+                        sendEvent(env, handle->bridge, "AUTH_FAILED", msg.c_str(), true, true);
+                    }
+                }
+                if (creds_ok)
+                {
+                    const auto status = client.connect();
+                    if (status.error)
+                    {
+                        const std::string msg = status.message.empty() ? std::string("connection failed") : redact(status.message);
+                        sendEvent(env, handle->bridge, "CONNECT_ERROR", msg.c_str(), true, true);
+                    }
                 }
             }
         }
@@ -773,6 +794,41 @@ jlong nativeCreate(JNIEnv* env, jobject, jobject bridge, jbyteArray profile, jbo
     std::lock_guard<std::mutex> lock(g_registry_mutex);
     const jlong id = g_next_handle++;
     g_registry.emplace(id, handle);
+    return id;
+}
+
+std::string jstringToStdString(JNIEnv* env, jstring value)
+{
+    if (value == nullptr)
+        return {};
+    const char* chars = env->GetStringUTFChars(value, nullptr);
+    if (chars == nullptr)
+    {
+        env->ExceptionClear();
+        return {};
+    }
+    std::string out(chars);
+    env->ReleaseStringUTFChars(value, chars);
+    return out;
+}
+
+jlong nativeCreateWithCreds(JNIEnv* env,
+                            jobject thiz,
+                            jobject bridge,
+                            jbyteArray profile,
+                            jstring username,
+                            jstring password,
+                            jboolean debug_log)
+{
+    const jlong id = nativeCreate(env, thiz, bridge, profile, debug_log);
+    if (id == kInvalidHandle)
+        return kInvalidHandle;
+    auto handle = findHandle(id);
+    if (handle != nullptr)
+    {
+        handle->username = jstringToStdString(env, username);
+        handle->password = jstringToStdString(env, password);
+    }
     return id;
 }
 
@@ -862,6 +918,7 @@ jstring nativeVersion(JNIEnv* env, jobject)
 
 const JNINativeMethod kMethods[] = {
     {"nativeCreate", "(Ljava/lang/Object;[BZ)J", reinterpret_cast<void*>(nativeCreate)},
+    {"nativeCreateWithCreds", "(Ljava/lang/Object;[BLjava/lang/String;Ljava/lang/String;Z)J", reinterpret_cast<void*>(nativeCreateWithCreds)},
     {"nativeStart", "(J)I", reinterpret_cast<void*>(nativeStart)},
     {"nativeStop", "(J)V", reinterpret_cast<void*>(nativeStop)},
     {"nativeReconnect", "(JI)I", reinterpret_cast<void*>(nativeReconnect)},
@@ -897,6 +954,19 @@ extern "C" JNIEXPORT jlong JNICALL
 Java_com_myhelper_app_feature_vpn_OpenVpn3Native_nativeCreate(JNIEnv* env, jobject thiz, jobject bridge, jbyteArray profile, jboolean debug_log)
 {
     return nativeCreate(env, thiz, bridge, profile, debug_log);
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_myhelper_app_feature_vpn_OpenVpn3Native_nativeCreateWithCreds(
+    JNIEnv* env,
+    jobject thiz,
+    jobject bridge,
+    jbyteArray profile,
+    jstring username,
+    jstring password,
+    jboolean debug_log)
+{
+    return nativeCreateWithCreds(env, thiz, bridge, profile, username, password, debug_log);
 }
 
 extern "C" JNIEXPORT jint JNICALL

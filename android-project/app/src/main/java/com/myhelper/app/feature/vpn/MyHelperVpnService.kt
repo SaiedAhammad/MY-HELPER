@@ -196,7 +196,17 @@ class MyHelperVpnService : VpnService() {
         }
 
         val handle = runCatching {
-            OpenVpn3Native.nativeCreate(bridge, normalized.toByteArray(Charsets.UTF_8), false)
+            if (server.username.isNotBlank() || server.password.isNotBlank()) {
+                OpenVpn3Native.nativeCreateWithCreds(
+                    bridge,
+                    normalized.toByteArray(Charsets.UTF_8),
+                    server.username,
+                    server.password,
+                    false
+                )
+            } else {
+                OpenVpn3Native.nativeCreate(bridge, normalized.toByteArray(Charsets.UTF_8), false)
+            }
         }.getOrDefault(0L)
 
         if (handle == 0L) {
@@ -360,7 +370,7 @@ class MyHelperVpnService : VpnService() {
             lastErrorReason = message
             stopEngineOnly()
             serviceScope.launch {
-                delay(200L)
+                delay(60L)
                 if (!disconnectRequested && attemptId == activeAttemptId) {
                     connectServerFromQueue(queueIndex + 1)
                 }
@@ -619,7 +629,9 @@ class MyHelperVpnService : VpnService() {
                     isImported = o.optBoolean("isImported", false),
                     protocol = o.optString("protocol", "UDP"),
                     port = o.optInt("port", 1194),
-                    reachable = o.optBoolean("reachable", true)
+                    reachable = o.optBoolean("reachable", true),
+                    username = o.optString("username", ""),
+                    password = o.optString("password", "")
                 )
             }
         }.getOrDefault(emptyList())
@@ -628,8 +640,8 @@ class MyHelperVpnService : VpnService() {
     companion object {
         private const val CHANNEL_ID = "myhelper_vpn_channel"
         private const val NOTIFICATION_ID = 3001
-        private const val PER_SERVER_FAILOVER_TIMEOUT_MS = 15_000L
-        private const val SINGLE_SERVER_TIMEOUT_MS = 24_000L
+        private const val PER_SERVER_FAILOVER_TIMEOUT_MS = 7_000L
+        private const val SINGLE_SERVER_TIMEOUT_MS = 12_000L
         private val FATAL_ERROR_EVENTS = setOf(
             "CONNECTION_TIMEOUT",
             "HANDSHAKE_TIMEOUT",
@@ -682,6 +694,8 @@ class MyHelperVpnService : VpnService() {
                         put("protocol", s.protocol)
                         put("port", s.port)
                         put("reachable", s.reachable)
+                        put("username", s.username)
+                        put("password", s.password)
                     }
                 )
             }

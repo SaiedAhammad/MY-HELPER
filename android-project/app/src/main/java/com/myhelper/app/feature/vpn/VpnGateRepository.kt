@@ -13,12 +13,14 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.KeyStore
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -29,10 +31,37 @@ object VpnGateRepository {
         "https://www.vpngate.net/api/iphone/",
         "http://www.vpngate.net/api/iphone/"
     )
+    private const val VPNBOOK_OPENVPN_PAGE = "https://www.vpnbook.com/freevpn/openvpn"
+    private const val VPNBOOK_ZIP_BASE = "https://www.vpnbook.com/free-openvpn-account/vpnbook-openvpn-"
+
+    private data class VpnBookBundle(
+        val slug: String,
+        val countryName: String,
+        val countryCode: String,
+        val label: String,
+        val includeUdp53: Boolean
+    )
+
+    // 12 live verified VPNBook bundles -> 24 TCP (443 & 80) + 6 UDP 53 = 30 real endpoints
+    private val VPNBOOK_BUNDLES = listOf(
+        VpnBookBundle("us16", "United States", "US", "USA", includeUdp53 = true),
+        VpnBookBundle("us178", "United States", "US", "USA 2", includeUdp53 = false),
+        VpnBookBundle("ca149", "Canada", "CA", "Canada", includeUdp53 = true),
+        VpnBookBundle("ca196", "Canada", "CA", "Canada 2", includeUdp53 = false),
+        VpnBookBundle("uk205", "United Kingdom", "GB", "UK", includeUdp53 = true),
+        VpnBookBundle("uk68", "United Kingdom", "GB", "UK 2", includeUdp53 = false),
+        VpnBookBundle("de20", "Germany", "DE", "Germany", includeUdp53 = true),
+        VpnBookBundle("de220", "Germany", "DE", "Germany 2", includeUdp53 = false),
+        VpnBookBundle("fr200", "France", "FR", "France", includeUdp53 = true),
+        VpnBookBundle("fr231", "France", "FR", "France 2", includeUdp53 = false),
+        VpnBookBundle("pl140", "Poland", "PL", "Poland", includeUdp53 = true),
+        VpnBookBundle("pl134", "Poland", "PL", "Poland 2", includeUdp53 = false)
+    )
+
     private const val KEYSTORE_ALIAS = "myhelper_vpn_profiles_key"
     private const val CACHE_FILE = "vpn_servers_cache.enc"
     private const val IMPORTED_FILE = "vpn_imported_profiles.enc"
-    private const val MAX_SERVERS = 60
+    private const val MAX_SERVERS = 65
     private const val MAX_PROBE_CANDIDATES = 110
     private const val MAX_JP_KR_SERVERS = 2
     private const val TCP_PROBE_TIMEOUT_MS = 1800
@@ -76,37 +105,136 @@ object VpnGateRepository {
 
     suspend fun fetchLiveServers(context: Context): Result<List<VpnServer>> = withContext(Dispatchers.IO) {
         runCatching {
-            var body = ""
-            var lastErr: Throwable? = null
-            for (url in VPNGATE_API_URLS) {
-                val res = runCatching {
-                    val req = Request.Builder()
-                        .url(url)
-                        .header("User-Agent", "MyHelper/2.0")
-                        .build()
-                    client.newCall(req).execute().use { response ->
-                        if (!response.isSuccessful) error("HTTP ${response.code}")
-                        response.body?.string().orEmpty()
-                    }
+            val (vpnBookServers, vpnGateServers) = coroutineScope {
+                val vbDeferred = async(Dispatchers.IO) {
+                    runCatching { fetchVpnBookServers() }.getOrDefault(emptyList())
                 }
-                if (res.isSuccess && res.getOrNull()?.contains("*vpn_servers") == true) {
-                    body = res.getOrThrow()
-                    break
-                } else {
-                    lastErr = res.exceptionOrNull()
+                val vgDeferred = async(Dispatchers.IO) {
+                    runCatching {
+                        var body = ""
+                        var lastErr: Throwable? = null
+                        for (url in VPNGATE_API_URLS) {
+                            val res = runCatching {
+                                val req = Request.Builder()
+                                    .url(url)
+                                    .header("User-Agent", "MyHelper/2.0")
+                                    .build()
+                                client.newCall(req).execute().use { response ->
+                                    if (!response.isSuccessful) error("HTTP ${response.code}")
+                                    response.body?.string().orEmpty()
+                                }
+                            }
+                            if (res.isSuccess && res.getOrNull()?.contains("*vpn_servers") == true) {
+                                body = res.getOrThrow()
+                                break
+                            } else {
+                                lastErr = res.exceptionOrNull()
+                            }
+                        }
+                        if (body.isBlank()) throw (lastErr ?: IllegalStateException("VPNGate unavailable"))
+                        val candidates = parseVpnGateCsv(body)
+                        probeReachability(candidates)
+                    }.getOrDefault(emptyList())
                 }
-            }
-            if (body.isBlank()) {
-                throw lastErr ?: IllegalStateException("Could not reach VPNGate directory.")
+                vbDeferred.await() to vgDeferred.await()
             }
 
-            val candidates = parseVpnGateCsv(body)
-            if (candidates.isEmpty()) error("No public servers available right now.")
-
-            val probed = probeReachability(candidates)
-            saveEncryptedServers(context, CACHE_FILE, probed)
-            probed
+            val merged = (vpnBookServers + vpnGateServers).take(MAX_SERVERS + 15)
+            if (merged.isEmpty()) error("No public VPN servers available right now.")
+            saveEncryptedServers(context, CACHE_FILE, merged)
+            merged
         }
+    }
+
+    private suspend fun fetchVpnBookServers(): List<VpnServer> = coroutineScope {
+        val pageReq = Request.Builder()
+            .url(VPNBOOK_OPENVPN_PAGE)
+            .header("User-Agent", "Mozilla/5.0")
+            .build()
+        val html = client.newCall(pageReq).execute().use { res ->
+            if (!res.isSuccessful) error("VPNBook HTTP ${res.code}")
+            res.body?.string().orEmpty()
+        }
+        val pass = Regex("""Password:\s*([A-Za-z0-9]{4,24})\b""")
+            .find(html)?.groupValues?.getOrNull(1)
+            ?: Regex("""Password</label>.*?<code[^>]*>([A-Za-z0-9]{4,24})</code>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+                .find(html)?.groupValues?.getOrNull(1)
+            ?: return@coroutineScope emptyList()
+
+        val fetched = VPNBOOK_BUNDLES.map { bundle ->
+            async(Dispatchers.IO) {
+                runCatching {
+                    val zipUrl = "$VPNBOOK_ZIP_BASE${bundle.slug}.zip"
+                    val req = Request.Builder().url(zipUrl).header("User-Agent", "Mozilla/5.0").build()
+                    val bytes = client.newCall(req).execute().use { res ->
+                        if (!res.isSuccessful) return@runCatching emptyList<VpnServer>()
+                        res.body?.bytes() ?: return@runCatching emptyList<VpnServer>()
+                    }
+                    val profiles = ArrayList<Pair<String, String>>(3)
+                    ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+                        var entry = zis.nextEntry
+                        while (entry != null) {
+                            val name = entry.name.lowercase()
+                            if (!entry.isDirectory && name.endsWith(".ovpn")) {
+                                val modeLabel = when {
+                                    "tcp443" in name -> "TCP 443"
+                                    "tcp80" in name -> "TCP 80"
+                                    bundle.includeUdp53 && "udp53" in name -> "UDP 53"
+                                    else -> null
+                                }
+                                if (modeLabel != null) {
+                                    val text = zis.readBytes().toString(Charsets.UTF_8)
+                                    if (text.contains("remote ") && text.contains("<ca>")) {
+                                        profiles.add(modeLabel to text)
+                                    }
+                                }
+                            }
+                            zis.closeEntry()
+                            entry = zis.nextEntry
+                        }
+                    }
+                    if (profiles.isEmpty()) return@runCatching emptyList<VpnServer>()
+
+                    // Probe TCP 443 once to gauge live reachability and latency for this host
+                    val tcp443Ovpn = profiles.firstOrNull { it.first == "TCP 443" }?.second ?: profiles.first().second
+                    val tcpInfo = OpenVpnProfileCompat.extractEndpointInfo(tcp443Ovpn)
+                    val tcp443Rtt = probeTcpPort(tcpInfo.host, 443, TCP_PROBE_TIMEOUT_MS)
+
+                    profiles.map { (modeLabel, ovpnText) ->
+                        val info = OpenVpnProfileCompat.extractEndpointInfo(ovpnText)
+                        val rtt = when (modeLabel) {
+                            "TCP 443" -> tcp443Rtt
+                            "TCP 80" -> probeTcpPort(info.host, 80, 1200) ?: tcp443Rtt
+                            else -> tcp443Rtt
+                        }
+                        VpnServer(
+                            id = "vb_${bundle.slug}_${info.protocol.lowercase()}${info.port}",
+                            name = "${bundle.label} · $modeLabel",
+                            countryName = bundle.countryName,
+                            countryCode = bundle.countryCode,
+                            ip = info.host,
+                            pingMs = (rtt ?: 180).coerceIn(1, 999),
+                            speedMbps = 100,
+                            sessions = 0,
+                            ovpnConfig = ovpnText,
+                            isImported = false,
+                            protocol = info.protocol,
+                            port = info.port,
+                            reachable = rtt != null,
+                            username = "vpnbook",
+                            password = pass
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            }
+        }.awaitAll().flatten()
+
+        fetched.sortedWith(
+            compareByDescending<VpnServer> { it.reachable }
+                .thenByDescending { it.port == 443 }
+                .thenByDescending { it.protocol == "TCP" }
+                .thenBy { it.pingMs }
+        )
     }
 
     fun loadCachedServers(context: Context): List<VpnServer> =
@@ -115,15 +243,30 @@ object VpnGateRepository {
     fun loadImportedProfiles(context: Context): List<VpnServer> =
         loadEncryptedServers(context, IMPORTED_FILE)
 
-    fun addImportedProfile(context: Context, name: String, rawOvpn: String): Result<VpnServer> =
+    private val AUTH_USER_PASS_REGEX =
+        Regex("^\\s*auth-user-pass\\b", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
+
+    fun requiresCredentials(rawOvpn: String): Boolean {
+        return AUTH_USER_PASS_REGEX.containsMatchIn(rawOvpn)
+    }
+
+    fun addImportedProfile(
+        context: Context,
+        name: String,
+        rawOvpn: String,
+        username: String = "",
+        password: String = ""
+    ): Result<VpnServer> =
         runCatching {
             val trimmed = rawOvpn.trim()
             require(trimmed.length in 64..(512 * 1024)) { "Invalid .ovpn file size." }
             require(trimmed.contains("remote ") && trimmed.contains("<ca>")) {
                 "Profile must contain a server remote address and inline <ca> certificate."
             }
-            require(!Regex("^\\s*auth-user-pass\\b", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE)).containsMatchIn(trimmed)) {
-                "Username/password .ovpn profiles are not supported yet. Use certificate-based .ovpn profiles."
+            if (requiresCredentials(trimmed)) {
+                require(username.isNotBlank() && password.isNotBlank()) {
+                    "This .ovpn profile requires a username and password."
+                }
             }
 
             val info = OpenVpnProfileCompat.extractEndpointInfo(trimmed)
@@ -140,7 +283,9 @@ object VpnGateRepository {
                 isImported = true,
                 protocol = info.protocol,
                 port = info.port,
-                reachable = true
+                reachable = true,
+                username = username.trim(),
+                password = password
             )
             val existing = loadImportedProfiles(context).toMutableList()
             existing.add(0, server)
@@ -156,7 +301,8 @@ object VpnGateRepository {
     fun buildFailoverQueue(
         preferred: VpnServer?,
         allServers: List<VpnServer>,
-        maxCount: Int = 6
+        maxCount: Int = 6,
+        strictCountryOnly: Boolean = true
     ): List<VpnServer> {
         val result = ArrayList<VpnServer>(maxCount)
         val seen = HashSet<String>()
@@ -167,19 +313,21 @@ object VpnGateRepository {
         if (preferred?.isImported == true) {
             return result
         }
-        val preferredCountry = preferred?.countryCode?.uppercase()
-        val preferredRegion = preferred?.let { regionOf(it.countryCode) }
-        val rankedBackups = allServers
-            .asSequence()
-            .filter { !it.isImported && it.id !in seen }
-            .sortedWith(
-                compareByDescending<VpnServer> { it.reachable }
-                    .thenByDescending { it.protocol == "TCP" }
-                    .thenByDescending { preferredCountry != null && it.countryCode.uppercase() == preferredCountry }
-                    .thenByDescending { preferredRegion != null && regionOf(it.countryCode) == preferredRegion }
-                    .thenBy { it.pingMs }
-                    .thenByDescending { it.speedMbps }
-            )
+        val preferredCountry = preferred?.countryCode?.uppercase()?.takeIf { it.isNotBlank() && it != "UN" }
+        val pool = allServers.asSequence().filter { !it.isImported && it.id !in seen }
+        val candidatePool = if (strictCountryOnly && preferredCountry != null) {
+            // Strictly stay inside the selected country so selecting USA NEVER silently jumps to JP/TH/etc.
+            pool.filter { it.countryCode.uppercase() == preferredCountry }
+        } else {
+            pool
+        }
+        val rankedBackups = candidatePool.sortedWith(
+            compareByDescending<VpnServer> { it.reachable }
+                .thenByDescending { it.port == 443 }
+                .thenByDescending { it.protocol == "TCP" }
+                .thenBy { it.pingMs }
+                .thenByDescending { it.speedMbps }
+        )
         for (candidate in rankedBackups) {
             if (result.size >= maxCount) break
             result.add(candidate)
@@ -382,6 +530,8 @@ object VpnGateRepository {
                         put("protocol", s.protocol)
                         put("port", s.port)
                         put("reachable", s.reachable)
+                        put("username", s.username)
+                        put("password", s.password)
                     }
                 )
             }
@@ -413,7 +563,9 @@ object VpnGateRepository {
                         isImported = o.optBoolean("isImported", false),
                         protocol = o.optString("protocol", "UDP"),
                         port = o.optInt("port", 1194),
-                        reachable = o.optBoolean("reachable", true)
+                        reachable = o.optBoolean("reachable", true),
+                        username = o.optString("username", ""),
+                        password = o.optString("password", "")
                     )
                 )
             }

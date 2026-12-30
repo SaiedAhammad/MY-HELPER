@@ -33,7 +33,9 @@ data class VpnServer(
     val isImported: Boolean = false,
     val protocol: String = "UDP",
     val port: Int = 1194,
-    val reachable: Boolean = true
+    val reachable: Boolean = true,
+    val username: String = "",
+    val password: String = ""
 )
 
 data class VpnSessionRecord(

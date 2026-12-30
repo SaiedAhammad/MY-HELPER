@@ -23,6 +23,13 @@ internal object OpenVpn3Native {
     }
 
     external fun nativeCreate(bridge: Any, profile: ByteArray, debugLog: Boolean): Long
+    external fun nativeCreateWithCreds(
+        bridge: Any,
+        profile: ByteArray,
+        username: String,
+        password: String,
+        debugLog: Boolean
+    ): Long
     external fun nativeStart(handle: Long): Int
     external fun nativeStop(handle: Long)
     external fun nativeReconnect(handle: Long, seconds: Int): Int
