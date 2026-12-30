@@ -297,6 +297,11 @@ object AppUpdateChecker {
         manager.cancel(NOTIFICATION_ID_UPDATE)
     }
 
+    fun clearUpdateNotification(context: Context) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        manager.cancel(NOTIFICATION_ID_UPDATE)
+    }
+
     suspend fun downloadApk(
         context: Context,
         apkUrl: String,

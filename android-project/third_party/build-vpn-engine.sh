@@ -90,17 +90,60 @@ if [ ! -d "${SRC_ROOT}/jsoncpp-1.9.8" ]; then
   tar -xzf "${DOWNLOADS}/jsoncpp-1.9.8.tar.gz" -C "${SRC_ROOT}"
 fi
 
-# Apply mbed TLS 3.6 client hostname patch (idempotent)
+# Apply mbed TLS 3.6 client hostname patch directly (immune to parent git repo / .gitignore)
 OPENVPN_SRC="${SRC_ROOT}/openvpn3-4f3bdef73245d4ee9e8216c5d65baccc9568f6ef"
-for patch_file in "${SCRIPT_DIR}/openvpn3/patches/"*.patch; do
-  [ -f "${patch_file}" ] || continue
-  if git -C "${OPENVPN_SRC}" apply --check --reverse -p1 "${patch_file}" >/dev/null 2>&1; then
-    echo "Patch already applied: $(basename "${patch_file}")"
-  else
-    git -C "${OPENVPN_SRC}" apply -p1 "${patch_file}"
-    echo "Applied patch: $(basename "${patch_file}")"
-  fi
-done
+SSLCTX_HPP="${OPENVPN_SRC}/openvpn/mbedtls/ssl/sslctx.hpp"
+python3 - "${SSLCTX_HPP}" << 'PYEOF'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+if not path.is_file():
+    sys.exit(f"ERROR: Missing expected OpenVPN3 file: {path}")
+
+text = path.read_text(encoding="utf-8")
+marker = "if (mbedtls_ssl_set_hostname(ssl, nullptr))"
+
+if marker in text:
+    print(f"Verified patch already present in {path}")
+    sys.exit(0)
+
+target = """                if (hostname && ((c.flags & SSLConst::ENABLE_CLIENT_SNI) || c.ca_chain))
+                {
+                    if (mbedtls_ssl_set_hostname(ssl, hostname))
+                        throw MbedTLSException("mbedtls_ssl_set_hostname failed");
+                }"""
+
+replacement = target + """
+                else if (c.mode.is_client())
+                {
+                    // mbed TLS 3.6+ refuses to verify a client's peer certificate unless
+                    // the application has made an explicit hostname decision
+                    // (MBEDTLS_ERR_SSL_CERTIFICATE_VERIFICATION_WITHOUT_HOSTNAME).
+                    // OpenVPN verifies peer identity through remote-cert-tls and
+                    // verify-x509-name in verify_callback_client(), so record that no
+                    // CN/SAN check is desired here. Chain and trust verification, key
+                    // usage and OpenVPN's own identity checks are unchanged.
+                    if (mbedtls_ssl_set_hostname(ssl, nullptr))
+                        throw MbedTLSException("mbedtls_ssl_set_hostname failed");
+                }"""
+
+if text.count(target) != 1:
+    sys.exit(f"ERROR: Expected exactly 1 hostname block in {path}, found {text.count(target)}")
+
+updated = text.replace(target, replacement, 1)
+if marker not in updated:
+    sys.exit("ERROR: Patch verification failed after replacement")
+
+path.write_text(updated, encoding="utf-8")
+print(f"Applied and verified mbed TLS 3.6 hostname patch in {path}")
+PYEOF
+
+# Hard guard: never compile OpenVPN3 without the mbed TLS 3.6 hostname fix
+if ! grep -Fq "if (mbedtls_ssl_set_hostname(ssl, nullptr))" "${SSLCTX_HPP}"; then
+  echo "ERROR: mbed TLS 3.6 hostname patch is NOT applied in ${SSLCTX_HPP}" >&2
+  exit 1
+fi
 
 JOBS="$(nproc || echo 2)"
 

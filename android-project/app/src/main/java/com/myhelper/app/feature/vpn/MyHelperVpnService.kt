@@ -210,13 +210,20 @@ class MyHelperVpnService : VpnService() {
             },
             onLog = { line ->
                 if (attemptId == activeAttemptId && line.isNotBlank()) {
-                    val clean = line.trim().take(140)
-                    lastNativeDiag = clean
+                    val clean = line.trim().take(200)
+                    val isGenericRestart = clean.contains("Client terminated", ignoreCase = true)
+                    if (!isGenericRestart || lastNativeDiag.isNullOrBlank()) {
+                        lastNativeDiag = clean
+                    }
                     synchronized(diagTrail) {
-                        if (diagTrail.size >= 5) {
-                            diagTrail.removeAt(0)
+                        if (!isGenericRestart || diagTrail.isEmpty()) {
+                            if (diagTrail.lastOrNull() != clean) {
+                                if (diagTrail.size >= 6) {
+                                    diagTrail.removeAt(0)
+                                }
+                                diagTrail.add(clean)
+                            }
                         }
-                        diagTrail.add(clean)
                     }
                 }
             }

@@ -141,10 +141,17 @@ bool isDiagnosticLog(const std::string& text)
         || text.find("Server poll timeout") != std::string::npos
         || text.find("Client halt") != std::string::npos
         || text.find("SSL Handshake") != std::string::npos
+        || text.find("SSL -") != std::string::npos
         || text.find("TLS Error") != std::string::npos
         || text.find("TLS handshake") != std::string::npos
         || text.find("CRYPTO") != std::string::npos
-        || text.find("ERR_") != std::string::npos;
+        || text.find("ERR_") != std::string::npos
+        || text.find("socket_protect") != std::string::npos
+        || text.find("connect error") != std::string::npos
+        || text.find("NETWORK_EOF_ERROR") != std::string::npos
+        || text.find("Connection refused") != std::string::npos
+        || text.find("Connection reset") != std::string::npos
+        || text.find("Network is unreachable") != std::string::npos;
 }
 
 class AndroidOpenVpnClient final : public OpenVPNClient
@@ -443,7 +450,11 @@ class AndroidOpenVpnClient final : public OpenVPNClient
         if (redacted.empty())
             return;
         if (diag)
-            last_diag_ = redacted;
+        {
+            const bool isGenericRestart = li.text.find("Client terminated") != std::string::npos;
+            if (!isGenericRestart || last_diag_.empty())
+                last_diag_ = redacted;
+        }
         if (m_log != nullptr)
             emitLog(redacted);
     }
