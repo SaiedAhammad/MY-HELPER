@@ -1,16 +1,23 @@
 package com.myhelper.app.feature.tools
 
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
 import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,10 +26,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -30,6 +40,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,25 +51,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
-import androidx.fragment.app.FragmentActivity
+import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.myhelper.app.R
 import com.myhelper.app.core.data.SettingsDataStore
 import com.myhelper.app.core.data.UserSettings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.security.MessageDigest
+import kotlinx.coroutines.withContext
 
-private fun hashPin(pin: String): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(("myhelper_lock:$pin").toByteArray(Charsets.UTF_8))
-    return digest.joinToString("") { "%02x".format(it) }
-}
+private data class LaunchableAppItem(
+    val packageName: String,
+    val label: String,
+    val icon: ImageBitmap?
+)
 
 @Composable
 fun AppLockToolContent() {
@@ -66,41 +86,67 @@ fun AppLockToolContent() {
     val scope = rememberCoroutineScope()
     val store = remember { SettingsDataStore(context) }
     val settings by store.settingsFlow.collectAsState(initial = UserSettings())
+    val guardRunning by AppLockPrefs.serviceRunning.collectAsState()
+
+    var hasUsagePerm by remember { mutableStateOf(AppLockPrefs.hasUsageStatsPermission(context)) }
+    var hasOverlayPerm by remember { mutableStateOf(AppLockPrefs.hasOverlayPermission(context)) }
 
     var pin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
     var testPin by remember { mutableStateOf("") }
-    var unlockedTest by remember { mutableStateOf(false) }
+    var appSearch by remember { mutableStateOf("") }
+    var installedApps by remember { mutableStateOf<List<LaunchableAppItem>>(emptyList()) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasUsagePerm = AppLockPrefs.hasUsageStatsPermission(context)
+                hasOverlayPerm = AppLockPrefs.hasOverlayPermission(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(settings.appLockEnabled, settings.appLockPinHash, settings.appLockUseBiometric, settings.lockedAppPackages) {
+        AppLockPrefs.syncState(
+            context = context,
+            enabled = settings.appLockEnabled,
+            pinHash = settings.appLockPinHash,
+            useBiometric = settings.appLockUseBiometric,
+            lockedPackages = settings.lockedAppPackages
+        )
+        if (settings.appLockEnabled && settings.lockedAppPackages.isNotEmpty() && hasUsagePerm && hasOverlayPerm) {
+            AppLockMonitorService.start(context)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        installedApps = withContext(Dispatchers.IO) {
+            val pm = context.packageManager
+            val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val resolved = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL)
+            resolved
+                .map { it.activityInfo.packageName }
+                .distinct()
+                .filter { it != context.packageName }
+                .mapNotNull { pkg ->
+                    runCatching {
+                        val ai = pm.getApplicationInfo(pkg, 0)
+                        val label = pm.getApplicationLabel(ai).toString()
+                        val bmp = runCatching { pm.getApplicationIcon(ai).toBitmap(64, 64).asImageBitmap() }.getOrNull()
+                        LaunchableAppItem(pkg, label, bmp)
+                    }.getOrNull()
+                }
+                .sortedBy { it.label.lowercase() }
+        }
+    }
 
     val biometricAvailable = remember {
         BiometricManager.from(context).canAuthenticate(
             BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK
         ) == BiometricManager.BIOMETRIC_SUCCESS
-    }
-
-    fun triggerBiometric() {
-        val activity = context as? FragmentActivity
-        if (activity == null) {
-            Toast.makeText(context, if (isBn) "ফিঙ্গারপ্রিন্ট এখন উপলব্ধ নয়" else "Biometric unavailable", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val executor = ContextCompat.getMainExecutor(context)
-        val prompt = BiometricPrompt(activity, executor, object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                unlockedTest = true
-                Toast.makeText(context, if (isBn) "ফিঙ্গারপ্রিন্ট সফলভাবে যাচাই হয়েছে" else "Fingerprint verified", Toast.LENGTH_SHORT).show()
-            }
-
-            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                Toast.makeText(context, errString.toString(), Toast.LENGTH_SHORT).show()
-            }
-        })
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle(if (isBn) "My Helper অ্যাপ লক" else "My Helper App Lock")
-            .setSubtitle(if (isBn) "আনলক করতে ফিঙ্গারপ্রিন্ট দিন" else "Touch sensor to unlock")
-            .setNegativeButtonText(if (isBn) "বাতিল" else "Cancel")
-            .build()
-        prompt.authenticate(info)
     }
 
     Column(
@@ -110,6 +156,75 @@ fun AppLockToolContent() {
             .padding(bottom = 148.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Permission checklist card (required by Android to detect & lock other apps)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = if (isBn) "অন্য অ্যাপ লক করার অনুমতি" else "Required Android Permissions",
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 14.sp
+            )
+            PermissionRow(
+                title = if (isBn) "১. Usage Access (কোন অ্যাপ খুলছে তা দেখতে)" else "1. Usage Access (Detect opened app)",
+                granted = hasUsagePerm,
+                actionLabel = if (isBn) "অনুমতি দিন" else "Grant",
+                onClick = {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                }
+            )
+            PermissionRow(
+                title = if (isBn) "২. Display Over Other Apps (লক স্ক্রিন দেখাতে)" else "2. Display Over Other Apps",
+                granted = hasOverlayPerm,
+                actionLabel = if (isBn) "অনুমতি দিন" else "Grant",
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                        )
+                    }
+                }
+            )
+            if (settings.appLockEnabled) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (guardRunning) {
+                            if (isBn) "অ্যাপ লক গার্ড চালু আছে" else "App Lock Guard Active"
+                        } else {
+                            if (isBn) "গার্ড চালু নেই — নিচে চাপুন" else "Guard not running yet"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (guardRunning) Color(0xFF10B981) else Color(0xFFF59E0B)
+                    )
+                    OutlinedButton(onClick = {
+                        if (!hasUsagePerm || !hasOverlayPerm) {
+                            Toast.makeText(
+                                context,
+                                if (isBn) "আগে উপরের ২টি অনুমতি দিন" else "Grant both permissions above first",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            AppLockMonitorService.start(context)
+                        }
+                    }) {
+                        Text(if (isBn) "গার্ড চালু" else "Start Guard", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        // PIN & Enable/Disable card
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -132,7 +247,7 @@ fun AppLockToolContent() {
                     )
                     Text(
                         text = if (settings.appLockEnabled) {
-                            if (isBn) "চালু (PIN ও ফিঙ্গারপ্রিন্ট সুরক্ষিত)" else "Enabled (PIN protected)"
+                            if (isBn) "চালু (${settings.lockedAppPackages.size}টি অ্যাপ লক করা)" else "Enabled (${settings.lockedAppPackages.size} apps locked)"
                         } else {
                             if (isBn) "বন্ধ আছে" else "Disabled"
                         },
@@ -195,11 +310,14 @@ fun AppLockToolContent() {
                             Toast.makeText(context, if (isBn) "PIN মিলছে না" else "PINs do not match", Toast.LENGTH_SHORT).show()
                             return@Button
                         }
+                        val hashed = AppLockPrefs.hashPin(pin)
                         scope.launch {
-                            store.setAppLock(true, hashPin(pin), biometricAvailable)
+                            store.setAppLock(true, hashed, biometricAvailable)
+                            AppLockPrefs.syncState(context, true, hashed, biometricAvailable, settings.lockedAppPackages)
+                            if (hasUsagePerm && hasOverlayPerm) AppLockMonitorService.start(context)
                             pin = ""
                             confirmPin = ""
-                            Toast.makeText(context, if (isBn) "অ্যাপ লক চালু হয়েছে" else "App Lock enabled", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, if (isBn) "অ্যাপ লক চালু হয়েছে — নিচে অ্যাপ সিলেক্ট করুন" else "App Lock enabled — pick apps below", Toast.LENGTH_SHORT).show()
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -227,42 +345,150 @@ fun AppLockToolContent() {
                 OutlinedTextField(
                     value = testPin,
                     onValueChange = { if (it.length <= 8 && it.all { c -> c.isDigit() }) testPin = it },
-                    label = { Text(if (isBn) "বন্ধ করতে বর্তমান PIN দিন" else "Enter PIN to test or disable") },
+                    label = { Text(if (isBn) "বন্ধ করতে বর্তমান PIN দিন" else "Enter PIN to disable App Lock") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            if (hashPin(testPin) == settings.appLockPinHash) {
-                                unlockedTest = true
-                                scope.launch {
-                                    store.setAppLock(false, "", false)
-                                    testPin = ""
-                                    Toast.makeText(context, if (isBn) "অ্যাপ লক বন্ধ হয়েছে" else "App Lock disabled", Toast.LENGTH_SHORT).show()
-                                }
-                            } else {
-                                Toast.makeText(context, if (isBn) "ভুল PIN" else "Wrong PIN", Toast.LENGTH_SHORT).show()
+                Button(
+                    onClick = {
+                        if (AppLockPrefs.hashPin(testPin) == settings.appLockPinHash) {
+                            scope.launch {
+                                store.setAppLock(false, "", false)
+                                AppLockPrefs.syncState(context, false, "", false, settings.lockedAppPackages)
+                                AppLockMonitorService.stop(context)
+                                testPin = ""
+                                Toast.makeText(context, if (isBn) "অ্যাপ লক বন্ধ হয়েছে" else "App Lock disabled", Toast.LENGTH_SHORT).show()
                             }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(if (isBn) "লক বন্ধ করুন" else "Disable Lock")
-                    }
-                    if (biometricAvailable) {
-                        OutlinedButton(onClick = { triggerBiometric() }, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Rounded.Fingerprint, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (isBn) "টেস্ট" else "Test")
+                        } else {
+                            Toast.makeText(context, if (isBn) "ভুল PIN" else "Wrong PIN", Toast.LENGTH_SHORT).show()
                         }
-                    }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (isBn) "লক বন্ধ করুন" else "Disable Lock")
                 }
+            }
+        }
+
+        // Select installed apps to lock
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = if (isBn) "কোন অ্যাপগুলো লক করবেন বাছুন (${settings.lockedAppPackages.size})"
+                else "Select Apps to Lock (${settings.lockedAppPackages.size})",
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 14.sp
+            )
+            OutlinedTextField(
+                value = appSearch,
+                onValueChange = { appSearch = it },
+                placeholder = { Text(if (isBn) "অ্যাপ খুঁজুন..." else "Search installed apps...") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            val filtered = remember(installedApps, appSearch, settings.lockedAppPackages) {
+                val q = appSearch.trim().lowercase()
+                installedApps
+                    .filter { q.isEmpty() || it.label.lowercase().contains(q) }
+                    .sortedWith(
+                        compareByDescending<LaunchableAppItem> { it.packageName in settings.lockedAppPackages }
+                            .thenBy { it.label.lowercase() }
+                    )
+            }
+            filtered.forEach { app ->
+                val isLocked = app.packageName in settings.lockedAppPackages
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (isLocked) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                            else Color.Transparent
+                        )
+                        .clickable {
+                            val next = settings.lockedAppPackages.toMutableSet().apply {
+                                if (isLocked) remove(app.packageName) else add(app.packageName)
+                            }
+                            scope.launch {
+                                store.setLockedAppPackages(next)
+                                AppLockPrefs.syncState(
+                                    context,
+                                    settings.appLockEnabled,
+                                    settings.appLockPinHash,
+                                    settings.appLockUseBiometric,
+                                    next
+                                )
+                                if (settings.appLockEnabled && next.isNotEmpty() && hasUsagePerm && hasOverlayPerm) {
+                                    AppLockMonitorService.start(context)
+                                }
+                            }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (app.icon != null) {
+                        Image(
+                            bitmap = app.icon,
+                            contentDescription = app.label,
+                            modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp))
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.outline)
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = app.label,
+                        fontSize = 13.sp,
+                        fontWeight = if (isLocked) FontWeight.Bold else FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Checkbox(checked = isLocked, onCheckedChange = null)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionRow(
+    title: String,
+    granted: Boolean,
+    actionLabel: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Icon(
+                imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = if (granted) Color(0xFF10B981) else Color(0xFFF59E0B),
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(title, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+        if (!granted) {
+            OutlinedButton(onClick = onClick) {
+                Text(actionLabel, fontSize = 11.sp)
             }
         }
     }

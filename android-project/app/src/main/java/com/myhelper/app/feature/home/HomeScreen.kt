@@ -32,16 +32,19 @@ import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
@@ -56,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,6 +80,8 @@ import com.myhelper.app.core.data.WebAppEntity
 import com.myhelper.app.feature.myapps.MyAppsSection
 import com.myhelper.app.feature.tools.AnalyzeDocsToolContent
 import com.myhelper.app.feature.tools.AppLockToolContent
+import com.myhelper.app.feature.tools.DebtLedgerToolContent
+import com.myhelper.app.feature.tools.DictionaryToolContent
 import com.myhelper.app.feature.tools.DocumentScannerToolContent
 import com.myhelper.app.feature.tools.ExpenseTrackerToolContent
 import com.myhelper.app.feature.tools.ImageResizerToolContent
@@ -89,6 +95,7 @@ import com.myhelper.app.feature.tools.PasswordManagerToolContent
 import com.myhelper.app.feature.tools.PdfSplitExtractToolContent
 import com.myhelper.app.feature.tools.PdfToolsContent
 import com.myhelper.app.feature.tools.PictureTranslatorToolContent
+import com.myhelper.app.feature.tools.PrayerQiblaToolContent
 import com.myhelper.app.feature.tools.ProEnglishToolContent
 import com.myhelper.app.feature.tools.QrBarcodeToolContent
 import com.myhelper.app.feature.tools.ScreenTranslatorToolContent
@@ -113,6 +120,7 @@ private enum class ToolId {
     PictureTranslator,
     ScreenTranslator,
     ProEnglish,
+    Dictionary,
     PdfTools,
     PdfSplit,
     DocScanner,
@@ -128,9 +136,11 @@ private enum class ToolId {
     PasswordManager,
     AppLock,
     ExpenseTracker,
+    DebtLedger,
     Calculator,
     QrBarcode,
     SpeedTest,
+    PrayerQibla,
     MyApps
 }
 
@@ -163,7 +173,8 @@ private val TOOL_HUBS = listOf(
             ToolTabDef(ToolId.LiveTranslator, R.string.tool_live_translator, Icons.Rounded.Translate),
             ToolTabDef(ToolId.PictureTranslator, R.string.tool_picture_translator, Icons.Rounded.Image),
             ToolTabDef(ToolId.ScreenTranslator, R.string.tool_screen_translator, Icons.Rounded.Crop),
-            ToolTabDef(ToolId.ProEnglish, R.string.tool_pro_english, Icons.Rounded.AutoAwesome)
+            ToolTabDef(ToolId.ProEnglish, R.string.tool_pro_english, Icons.Rounded.AutoAwesome),
+            ToolTabDef(ToolId.Dictionary, R.string.tool_dictionary, Icons.Rounded.MenuBook)
         )
     ),
     HubDef(
@@ -218,7 +229,8 @@ private val TOOL_HUBS = listOf(
         gradStart = Color(0xFFFFB347),
         gradEnd = Color(0xFFEA580C),
         tabs = listOf(
-            ToolTabDef(ToolId.ExpenseTracker, R.string.tool_expense_tracker, Icons.Rounded.AccountBalanceWallet)
+            ToolTabDef(ToolId.ExpenseTracker, R.string.tool_expense_tracker, Icons.Rounded.AccountBalanceWallet),
+            ToolTabDef(ToolId.DebtLedger, R.string.tool_debt_ledger, Icons.Rounded.ReceiptLong)
         )
     ),
     HubDef(
@@ -230,7 +242,8 @@ private val TOOL_HUBS = listOf(
         gradEnd = Color(0xFF0F766E),
         tabs = listOf(
             ToolTabDef(ToolId.QrBarcode, R.string.tool_qr_barcode, Icons.Rounded.QrCode2),
-            ToolTabDef(ToolId.SpeedTest, R.string.tool_speed_test, Icons.Rounded.Speed)
+            ToolTabDef(ToolId.SpeedTest, R.string.tool_speed_test, Icons.Rounded.Speed),
+            ToolTabDef(ToolId.PrayerQibla, R.string.tool_prayer_qibla, Icons.Rounded.Explore)
         )
     )
 )
@@ -495,6 +508,7 @@ fun HomeScreen(
                 ToolId.PictureTranslator -> PictureTranslatorToolContent()
                 ToolId.ScreenTranslator -> ScreenTranslatorToolContent()
                 ToolId.ProEnglish -> ProEnglishToolContent()
+                ToolId.Dictionary -> DictionaryToolContent()
                 ToolId.PdfTools -> PdfToolsContent()
                 ToolId.PdfSplit -> PdfSplitExtractToolContent()
                 ToolId.DocScanner -> DocumentScannerToolContent()
@@ -510,6 +524,7 @@ fun HomeScreen(
                 ToolId.PasswordManager -> PasswordManagerToolContent()
                 ToolId.AppLock -> AppLockToolContent()
                 ToolId.ExpenseTracker -> ExpenseTrackerToolContent()
+                ToolId.DebtLedger -> DebtLedgerToolContent()
                 ToolId.Calculator -> {
                     Column(
                         modifier = Modifier
@@ -534,6 +549,7 @@ fun HomeScreen(
                 }
                 ToolId.QrBarcode -> QrBarcodeToolContent()
                 ToolId.SpeedTest -> InternetSpeedTestToolContent()
+                ToolId.PrayerQibla -> PrayerQiblaToolContent()
                 ToolId.MyApps -> {
                     Column(
                         modifier = Modifier
@@ -805,8 +821,9 @@ fun HomeScreen(
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onBackground
             )
+            val totalToolsCount = remember { TOOL_HUBS.sumOf { it.tabs.size } }
             Text(
-                text = if (isBn) "৬টি ক্যাটাগরি · ২৩টি টুল" else "6 Hubs · 23 Tools",
+                text = if (isBn) "${TOOL_HUBS.size}টি ক্যাটাগরি · ${totalToolsCount}টি টুল" else "${TOOL_HUBS.size} Hubs · $totalToolsCount Tools",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

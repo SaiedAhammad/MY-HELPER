@@ -284,17 +284,17 @@
     <string name="tool_zip_tools">জিপ / আনজিপ</string>
     <string name="tool_zip_tools_desc">পাসওয়ার্ডযুক্ত ZIP আনজিপ ও তৈরি</string>
     <string name="hub_translator_title">ট্রান্সলেটর</string>
-    <string name="hub_translator_desc">টেক্সট, ভয়েস, ছবি, স্ক্রিন ও প্রো ইংলিশ</string>
+    <string name="hub_translator_desc">টেক্সট, ভয়েস, ছবি, স্ক্রিন, প্রো ইংলিশ ও অভিধান</string>
     <string name="hub_pdf_docs_title">PDF ও ডকুমেন্টস</string>
     <string name="hub_pdf_docs_desc">PDF, স্প্লিট, স্ক্যানার, OCR, ডক্স ও ZIP</string>
     <string name="hub_media_title">ছবি ও মিডিয়া</string>
     <string name="hub_media_desc">রিসাইজ, পাসপোর্ট ফটো, রেকর্ডার, অডিও ও ট্রিম</string>
     <string name="hub_security_title">নিরাপত্তা ও লকার</string>
     <string name="hub_security_desc">লকার, পাসওয়ার্ড ম্যানেজার ও অ্যাপ লক</string>
-    <string name="hub_finance_title">বাজেট ট্র্যাকার</string>
-    <string name="hub_finance_desc">দৈনিক আয়-ব্যয় ও মাসিক বাজেট ট্র্যাকার</string>
+    <string name="hub_finance_title">হিসাব ও বাজেট</string>
+    <string name="hub_finance_desc">আয়-ব্যয় বাজেট ও ধার-দেনার হিসাব খাতা</string>
     <string name="hub_utilities_title">স্মার্ট টুলস</string>
-    <string name="hub_utilities_desc">QR/বারকোড স্ক্যানার ও স্পিড টেস্ট</string>
+    <string name="hub_utilities_desc">QR স্ক্যানার, স্পিড টেস্ট, নামাজ ও কিবলা</string>
     <string name="tool_doc_scanner">ডক স্ক্যানার</string>
     <string name="tool_pdf_split">স্প্লিট / ছবি</string>
     <string name="tool_ocr_scanner">OCR কপি</string>
@@ -304,6 +304,9 @@
     <string name="tool_password_manager">পাসওয়ার্ড</string>
     <string name="tool_app_lock">অ্যাপ লক</string>
     <string name="tool_expense_tracker">আয়-ব্যয়</string>
+    <string name="tool_debt_ledger">ধার-দেনা</string>
+    <string name="tool_dictionary">অভিধান</string>
+    <string name="tool_prayer_qibla">নামাজ ও কিবলা</string>
     <string name="tool_qr_barcode">QR / বারকোড</string>
     <string name="tool_speed_test">স্পিড টেস্ট</string>
 </resources>

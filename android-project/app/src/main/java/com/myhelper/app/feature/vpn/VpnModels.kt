@@ -16,7 +16,6 @@ enum class DnsPreset(val label: String, val servers: List<String>) {
     SYSTEM("System DNS", emptyList()),
     CLOUDFLARE("Cloudflare (1.1.1.1)", listOf("1.1.1.1", "1.0.0.1")),
     GOOGLE("Google (8.8.8.8)", listOf("8.8.8.8", "8.8.4.4")),
-    ADGUARD("AdGuard Ad-Block", listOf("94.140.14.14", "94.140.15.15")),
     CUSTOM("Custom DNS", emptyList())
 }
 

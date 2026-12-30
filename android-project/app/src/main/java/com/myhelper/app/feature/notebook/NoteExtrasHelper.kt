@@ -21,7 +21,8 @@ data class NoteExtras(
     val textColorHex: String = "",
     val reminderAt: Long = 0L,
     val trashedAt: Long = 0L,
-    val locked: Boolean = false
+    val locked: Boolean = false,
+    val noteType: String = "note" // "note" or "bazar"
 )
 
 object NoteExtrasHelper {
@@ -44,7 +45,8 @@ object NoteExtrasHelper {
                 textColorHex = o.optString("textColorHex", ""),
                 reminderAt = o.optLong("reminderAt", 0L),
                 trashedAt = o.optLong("trashedAt", 0L),
-                locked = o.optBoolean("locked", false)
+                locked = o.optBoolean("locked", false),
+                noteType = o.optString("noteType", "note")
             )
         }.getOrDefault(NoteExtras())
     }
@@ -63,6 +65,7 @@ object NoteExtrasHelper {
         o.put("reminderAt", e.reminderAt)
         o.put("trashedAt", e.trashedAt)
         o.put("locked", e.locked)
+        o.put("noteType", e.noteType)
         return o.toString()
     }
 

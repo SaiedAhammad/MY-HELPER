@@ -112,6 +112,8 @@ import com.myhelper.app.feature.notebook.NotebookScreen
 import com.myhelper.app.feature.settings.AppUpdateChecker
 import com.myhelper.app.feature.settings.ReleaseUpdateInfo
 import com.myhelper.app.feature.settings.SettingsScreen
+import com.myhelper.app.feature.tools.AppLockMonitorService
+import com.myhelper.app.feature.tools.AppLockPrefs
 import com.myhelper.app.feature.tools.CalculatorFullScreen
 import com.myhelper.app.feature.vpn.VpnScreen
 import com.myhelper.app.ui.components.FloatingPillBottomBar
@@ -184,7 +186,7 @@ class MainActivity : AppCompatActivity() {
                     res.onSuccess { info ->
                         if (info.isUpdateAvailable) {
                             updateDialogInfo = info
-                            AppUpdateChecker.postUpdateNotification(this@MainActivity, info)
+                            AppUpdateChecker.clearUpdateNotification(this@MainActivity)
                         } else if (info.isPrivateRepoError && manualFeedback) {
                             updateDialogInfo = info
                         } else if (manualFeedback) {
@@ -206,10 +208,28 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            // Ensure App Lock background guard stays synced and active on launch if configured
+            LaunchedEffect(settings.appLockEnabled, settings.appLockPinHash, settings.appLockBiometric, settings.lockedAppPackages) {
+                AppLockPrefs.syncState(
+                    context = this@MainActivity,
+                    enabled = settings.appLockEnabled,
+                    pinHash = settings.appLockPinHash,
+                    useBiometric = settings.appLockBiometric,
+                    lockedPackages = settings.lockedAppPackages
+                )
+                if (settings.appLockEnabled &&
+                    settings.lockedAppPackages.isNotEmpty() &&
+                    AppLockPrefs.hasUsageStatsPermission(this@MainActivity) &&
+                    AppLockPrefs.hasOverlayPermission(this@MainActivity)
+                ) {
+                    AppLockMonitorService.start(this@MainActivity)
+                }
+            }
+
             var lastAutoUpdateCheckMs by remember { mutableLongStateOf(0L) }
             val lifecycleOwner = LocalLifecycleOwner.current
 
-            // Startup auto-check immediately when opening the app
+            // Startup auto-check immediately when opening the app (popup only, no status bar notification)
             LaunchedEffect(settings.githubRepo, settings.githubToken) {
                 delay(300L)
                 lastAutoUpdateCheckMs = System.currentTimeMillis()
@@ -217,7 +237,7 @@ class MainActivity : AppCompatActivity() {
                 res.onSuccess { info ->
                     if (info.isUpdateAvailable) {
                         updateDialogInfo = info
-                        AppUpdateChecker.postUpdateNotification(this@MainActivity, info)
+                        AppUpdateChecker.clearUpdateNotification(this@MainActivity)
                     }
                 }
             }
@@ -234,7 +254,7 @@ class MainActivity : AppCompatActivity() {
                                 res.onSuccess { info ->
                                     if (info.isUpdateAvailable) {
                                         updateDialogInfo = info
-                                        AppUpdateChecker.postUpdateNotification(this@MainActivity, info)
+                                        AppUpdateChecker.clearUpdateNotification(this@MainActivity)
                                     }
                                 }
                             }

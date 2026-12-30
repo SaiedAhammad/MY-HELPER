@@ -459,7 +459,6 @@ fun SettingsScreen(
                             result.onSuccess { info ->
                                 releaseInfo = info
                                 updateStatus = if (info.isUpdateAvailable) {
-                                    AppUpdateChecker.postUpdateNotification(context, info)
                                     "$updateAvailableLabel (v${info.versionName})"
                                 } else {
                                     "$upToDateLabel (v${info.versionName})"

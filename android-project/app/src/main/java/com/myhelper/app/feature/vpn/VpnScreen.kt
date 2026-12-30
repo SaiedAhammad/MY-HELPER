@@ -4,11 +4,9 @@ import android.app.Activity
 import android.app.StatusBarManager
 import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.graphics.drawable.Icon as AndroidDrawableIcon
 import android.net.VpnService
 import android.os.Build
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -54,7 +52,6 @@ import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -64,7 +61,6 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -141,9 +137,6 @@ fun VpnScreen(
 
     var dnsPreset by remember { mutableStateOf(vpnPrefs.dnsPreset) }
     var customDnsText by remember { mutableStateOf(vpnPrefs.customDns) }
-    var splitMode by remember { mutableStateOf(vpnPrefs.splitMode) }
-    var excludedPkgs by remember { mutableStateOf(vpnPrefs.excludedPackages) }
-    var showAppPicker by remember { mutableStateOf(false) }
 
     var testingSpeed by remember { mutableStateOf(false) }
     var speedResult by remember { mutableStateOf<SpeedTestResult?>(null) }
@@ -769,7 +762,7 @@ fun VpnScreen(
             }
         }
 
-        // Protection & More VPN Tools Card
+        // Custom DNS & VPN Tools Card
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -779,37 +772,6 @@ fun VpnScreen(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // AdGuard Ad Blocking Quick Toggle
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.vpn_ad_blocking),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (dnsPreset == DnsPreset.ADGUARD) "Active (AdGuard DNS)" else "Block ads & trackers via DNS",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = dnsPreset == DnsPreset.ADGUARD,
-                    onCheckedChange = { enabled ->
-                        val next = if (enabled) DnsPreset.ADGUARD else DnsPreset.SYSTEM
-                        dnsPreset = next
-                        vpnPrefs.dnsPreset = next
-                    }
-                )
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
             // Expandable More Tools Header
             Row(
                 modifier = Modifier
@@ -942,64 +904,6 @@ fun VpnScreen(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-                    // Split Tunneling
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.vpn_split_tunnel), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
-                            Text(
-                                if (splitMode == SplitMode.EXCLUDE && excludedPkgs.isNotEmpty()) {
-                                    "${excludedPkgs.size} apps bypassed"
-                                } else {
-                                    stringResource(R.string.vpn_split_tunnel_hint)
-                                },
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Switch(
-                                checked = splitMode == SplitMode.EXCLUDE,
-                                onCheckedChange = { enabled ->
-                                    val mode = if (enabled) SplitMode.EXCLUDE else SplitMode.ALL
-                                    splitMode = mode
-                                    vpnPrefs.splitMode = mode
-                                }
-                            )
-                            TextButton(onClick = { showAppPicker = true }) {
-                                Text(stringResource(R.string.edit), fontSize = 12.sp)
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-                    // Kill Switch (Android Always-on VPN)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                Text(stringResource(R.string.vpn_kill_switch), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
-                                Text(stringResource(R.string.vpn_kill_switch_hint), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        OutlinedButton(onClick = {
-                            runCatching { context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
-                        }) {
-                            Text(stringResource(R.string.open), fontSize = 12.sp)
                         }
                     }
 
@@ -1314,54 +1218,6 @@ fun VpnScreen(
                 }
             }
         }
-    }
-
-    if (showAppPicker) {
-        val installedApps = remember {
-            val pm = context.packageManager
-            pm.getInstalledApplications(0)
-                .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 && it.packageName != context.packageName }
-                .map { it.packageName to pm.getApplicationLabel(it).toString() }
-                .sortedBy { it.second.lowercase() }
-        }
-        AlertDialog(
-            onDismissRequest = { showAppPicker = false },
-            title = { Text(stringResource(R.string.vpn_split_tunnel)) },
-            text = {
-                LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-                    items(installedApps, key = { it.first }) { (pkg, label) ->
-                        val checked = pkg in excludedPkgs
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    val next = excludedPkgs.toMutableSet().apply {
-                                        if (checked) remove(pkg) else add(pkg)
-                                    }
-                                    excludedPkgs = next
-                                    vpnPrefs.excludedPackages = next
-                                    if (next.isNotEmpty()) {
-                                        splitMode = SplitMode.EXCLUDE
-                                        vpnPrefs.splitMode = SplitMode.EXCLUDE
-                                    }
-                                }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = null
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(label, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = { showAppPicker = false }) { Text(stringResource(R.string.done)) }
-            }
-        )
     }
 
     val pendingOvpn = pendingCredsOvpn

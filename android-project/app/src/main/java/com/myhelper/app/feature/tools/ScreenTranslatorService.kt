@@ -68,15 +68,26 @@ class ScreenTranslatorService : Service() {
     private var resultCardView: View? = null
     private var targetLang = "bn"
 
+    private fun refreshPhysicalDisplayMetrics() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = windowManager.maximumWindowMetrics
+            screenWidth = metrics.bounds.width().coerceAtLeast(320)
+            screenHeight = metrics.bounds.height().coerceAtLeast(480)
+            screenDensity = resources.configuration.densityDpi.coerceAtLeast(160)
+        } else {
+            val dm = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealMetrics(dm)
+            screenWidth = dm.widthPixels.coerceAtLeast(320)
+            screenHeight = dm.heightPixels.coerceAtLeast(480)
+            screenDensity = dm.densityDpi.coerceAtLeast(160)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val dm = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        windowManager.defaultDisplay.getRealMetrics(dm)
-        screenWidth = dm.widthPixels.coerceAtLeast(320)
-        screenHeight = dm.heightPixels.coerceAtLeast(480)
-        screenDensity = dm.densityDpi.coerceAtLeast(160)
+        refreshPhysicalDisplayMetrics()
         ensureChannel()
     }
 
@@ -117,6 +128,7 @@ class ScreenTranslatorService : Service() {
 
     private fun setupProjection(resultCode: Int, data: Intent) {
         releaseProjection()
+        refreshPhysicalDisplayMetrics()
         val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val proj = mgr.getMediaProjection(resultCode, data) ?: return
         proj.registerCallback(object : MediaProjection.Callback() {
@@ -221,6 +233,7 @@ class ScreenTranslatorService : Service() {
     private fun openSelectionOverlay() {
         removeViewSafe(resultCardView)
         removeViewSafe(selectorOverlay)
+        refreshPhysicalDisplayMetrics()
         bubbleView?.visibility = View.INVISIBLE
 
         val selector = object : View(this) {
@@ -264,15 +277,33 @@ class ScreenTranslatorService : Service() {
                         invalidate()
                         return true
                     }
-                    MotionEvent.ACTION_UP -> {
-                        val crop = RectF(rect)
+                    MotionEvent.ACTION_CANCEL -> {
                         dragging = false
                         removeViewSafe(selectorOverlay)
                         selectorOverlay = null
-                        if (crop.width() < 24f || crop.height() < 24f) {
+                        bubbleView?.visibility = View.VISIBLE
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val loc = IntArray(2)
+                        getLocationOnScreen(loc)
+                        // Convert view-local selection coordinates into absolute physical screen coordinates
+                        val absRect = RectF(
+                            rect.left + loc[0],
+                            rect.top + loc[1],
+                            rect.right + loc[0],
+                            rect.bottom + loc[1]
+                        )
+                        dragging = false
+                        visibility = View.GONE
+                        removeViewSafe(selectorOverlay)
+                        selectorOverlay = null
+                        if (absRect.width() < 24f || absRect.height() < 24f) {
                             bubbleView?.visibility = View.VISIBLE
                         } else {
-                            mainHandler.postDelayed({ captureAndTranslate(crop) }, 160L)
+                            mainHandler.postDelayed({
+                                captureAndTranslate(absRect, screenWidth, screenHeight)
+                            }, 280L)
                         }
                         return true
                     }
@@ -285,16 +316,22 @@ class ScreenTranslatorService : Service() {
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             overlayWindowType(),
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
-        )
+        ).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         runCatching {
             windowManager.addView(selector, params)
             selectorOverlay = selector
         }
     }
 
-    private fun captureAndTranslate(crop: RectF) {
+    private fun captureAndTranslate(absCrop: RectF, displayW: Int, displayH: Int) {
         val reader = imageReader
         if (reader == null) {
             bubbleView?.visibility = View.VISIBLE
@@ -307,27 +344,36 @@ class ScreenTranslatorService : Service() {
             return
         }
 
+        val imgWidth = image.width
+        val imgHeight = image.height
         val fullBitmap = try {
             val plane = image.planes[0]
             val buffer = plane.buffer
             val pixelStride = plane.pixelStride
             val rowStride = plane.rowStride
-            val rowPadding = rowStride - pixelStride * image.width
-            val raw = Bitmap.createBitmap(
-                image.width + rowPadding / pixelStride,
-                image.height,
+            val rowPadding = rowStride - pixelStride * imgWidth
+            val padded = Bitmap.createBitmap(
+                imgWidth + rowPadding / pixelStride,
+                imgHeight,
                 Bitmap.Config.ARGB_8888
             )
-            raw.copyPixelsFromBuffer(buffer)
-            raw
+            padded.copyPixelsFromBuffer(buffer)
+            val exact = if (padded.width != imgWidth) {
+                Bitmap.createBitmap(padded, 0, 0, imgWidth, imgHeight).also { padded.recycle() }
+            } else {
+                padded
+            }
+            exact
         } finally {
             image.close()
         }
 
-        val left = crop.left.toInt().coerceIn(0, fullBitmap.width - 1)
-        val top = crop.top.toInt().coerceIn(0, fullBitmap.height - 1)
-        val w = crop.width().toInt().coerceIn(1, fullBitmap.width - left)
-        val h = crop.height().toInt().coerceIn(1, fullBitmap.height - top)
+        val scaleX = imgWidth.toFloat() / displayW.coerceAtLeast(1).toFloat()
+        val scaleY = imgHeight.toFloat() / displayH.coerceAtLeast(1).toFloat()
+        val left = (absCrop.left * scaleX).toInt().coerceIn(0, fullBitmap.width - 1)
+        val top = (absCrop.top * scaleY).toInt().coerceIn(0, fullBitmap.height - 1)
+        val w = (absCrop.width() * scaleX).toInt().coerceIn(1, fullBitmap.width - left)
+        val h = (absCrop.height() * scaleY).toInt().coerceIn(1, fullBitmap.height - top)
         val cropped = Bitmap.createBitmap(fullBitmap, left, top, w, h)
         if (cropped !== fullBitmap) fullBitmap.recycle()
 

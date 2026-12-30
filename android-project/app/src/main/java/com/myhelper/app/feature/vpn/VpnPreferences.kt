@@ -101,8 +101,8 @@ class VpnPreferences(context: Context) {
     }
 
     fun syncTunnelPolicy() {
-        TunnelPolicy.splitMode = splitMode
-        TunnelPolicy.splitPackages = excludedPackages
+        TunnelPolicy.splitMode = SplitMode.ALL
+        TunnelPolicy.splitPackages = emptySet()
         TunnelPolicy.dnsServers = when (dnsPreset) {
             DnsPreset.SYSTEM -> emptyList()
             DnsPreset.CUSTOM -> {

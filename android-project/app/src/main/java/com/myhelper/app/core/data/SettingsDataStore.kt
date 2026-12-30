@@ -25,6 +25,7 @@ data class UserSettings(
     val appLockEnabled: Boolean = false,
     val appLockPinHash: String = "",
     val appLockUseBiometric: Boolean = true,
+    val lockedAppPackages: Set<String> = emptySet(),
     val userUid: String = "",
     val userEmail: String = "",
     val userName: String = "",
@@ -50,6 +51,7 @@ class SettingsDataStore(private val context: Context) {
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
         val APP_LOCK_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")
         val APP_LOCK_USE_BIOMETRIC = booleanPreferencesKey("app_lock_use_biometric")
+        val LOCKED_APP_PACKAGES = stringSetPreferencesKey("locked_app_packages")
         val USER_UID = stringPreferencesKey("user_uid")
         val USER_EMAIL = stringPreferencesKey("user_email")
         val USER_NAME = stringPreferencesKey("user_name")
@@ -74,6 +76,7 @@ class SettingsDataStore(private val context: Context) {
             appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
             appLockPinHash = prefs[Keys.APP_LOCK_PIN_HASH] ?: "",
             appLockUseBiometric = prefs[Keys.APP_LOCK_USE_BIOMETRIC] ?: true,
+            lockedAppPackages = prefs[Keys.LOCKED_APP_PACKAGES] ?: emptySet(),
             userUid = prefs[Keys.USER_UID] ?: "",
             userEmail = prefs[Keys.USER_EMAIL] ?: "",
             userName = prefs[Keys.USER_NAME] ?: "",
@@ -124,6 +127,12 @@ class SettingsDataStore(private val context: Context) {
             prefs[Keys.APP_LOCK_ENABLED] = enabled
             if (pinHash != null) prefs[Keys.APP_LOCK_PIN_HASH] = pinHash
             if (useBiometric != null) prefs[Keys.APP_LOCK_USE_BIOMETRIC] = useBiometric
+        }
+    }
+
+    suspend fun setLockedAppPackages(packages: Set<String>) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.LOCKED_APP_PACKAGES] = packages
         }
     }
 
