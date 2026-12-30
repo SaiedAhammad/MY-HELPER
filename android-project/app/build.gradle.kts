@@ -129,4 +129,9 @@ dependencies {
 
     // ZIP & password-protected archive extraction/creation (ZipCrypto + AES-128/256)
     implementation("net.lingala.zip4j:zip4j:2.11.5")
+
+    // App Lock (Biometric/Fingerprint), QR/Barcode Scanner & Generator
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    implementation("com.google.zxing:core:3.5.3")
 }

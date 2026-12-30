@@ -61,13 +61,14 @@ export async function checkGithubUpdate(
 
   let releaseData: GithubReleasePayload | null = null;
 
-  const latestRes = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+  const cacheBust = Date.now();
+  const latestRes = await fetch(`https://api.github.com/repos/${repo}/releases/latest?t=${cacheBust}`, {
     cache: 'no-store',
     headers: { Accept: 'application/vnd.github+json' },
   });
 
   if (latestRes.status === 404 || !latestRes.ok) {
-    const listRes = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=5`, {
+    const listRes = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=10&t=${cacheBust}`, {
       cache: 'no-store',
       headers: { Accept: 'application/vnd.github+json' },
     });
@@ -76,7 +77,7 @@ export async function checkGithubUpdate(
       if (Array.isArray(list) && list.length > 0) {
         releaseData = list.find((r) => !r.draft && !r.tag_name?.includes('draft')) || list[0];
       }
-    } else if (latestRes.status !== 404) {
+    } else if (latestRes.status !== 404 && listRes.status !== 404) {
       throw new Error(`HTTP ${latestRes.status}`);
     }
     if (!releaseData) {

@@ -21,6 +21,10 @@ data class UserSettings(
     val notificationsEnabled: Boolean = true,
     val defaultQuality: String = "best",
     val githubRepo: String = "SaiedAhammad/MY-HELPER",
+    val githubToken: String = "",
+    val appLockEnabled: Boolean = false,
+    val appLockPinHash: String = "",
+    val appLockUseBiometric: Boolean = true,
     val userUid: String = "",
     val userEmail: String = "",
     val userName: String = "",
@@ -42,6 +46,10 @@ class SettingsDataStore(private val context: Context) {
         val NOTIFICATIONS = booleanPreferencesKey("notifications_enabled")
         val DEFAULT_QUALITY = stringPreferencesKey("default_quality")
         val GITHUB_REPO = stringPreferencesKey("github_repo")
+        val GITHUB_TOKEN = stringPreferencesKey("github_token")
+        val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+        val APP_LOCK_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")
+        val APP_LOCK_USE_BIOMETRIC = booleanPreferencesKey("app_lock_use_biometric")
         val USER_UID = stringPreferencesKey("user_uid")
         val USER_EMAIL = stringPreferencesKey("user_email")
         val USER_NAME = stringPreferencesKey("user_name")
@@ -62,6 +70,10 @@ class SettingsDataStore(private val context: Context) {
             notificationsEnabled = prefs[Keys.NOTIFICATIONS] ?: true,
             defaultQuality = prefs[Keys.DEFAULT_QUALITY] ?: "best",
             githubRepo = prefs[Keys.GITHUB_REPO]?.takeIf { it.isNotBlank() } ?: "SaiedAhammad/MY-HELPER",
+            githubToken = prefs[Keys.GITHUB_TOKEN] ?: "",
+            appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
+            appLockPinHash = prefs[Keys.APP_LOCK_PIN_HASH] ?: "",
+            appLockUseBiometric = prefs[Keys.APP_LOCK_USE_BIOMETRIC] ?: true,
             userUid = prefs[Keys.USER_UID] ?: "",
             userEmail = prefs[Keys.USER_EMAIL] ?: "",
             userName = prefs[Keys.USER_NAME] ?: "",
@@ -101,6 +113,18 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setGithubRepo(repo: String) {
         context.dataStore.edit { it[Keys.GITHUB_REPO] = repo.trim() }
+    }
+
+    suspend fun setGithubToken(token: String) {
+        context.dataStore.edit { it[Keys.GITHUB_TOKEN] = token.trim() }
+    }
+
+    suspend fun setAppLock(enabled: Boolean, pinHash: String? = null, useBiometric: Boolean? = null) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.APP_LOCK_ENABLED] = enabled
+            if (pinHash != null) prefs[Keys.APP_LOCK_PIN_HASH] = pinHash
+            if (useBiometric != null) prefs[Keys.APP_LOCK_USE_BIOMETRIC] = useBiometric
+        }
     }
 
     suspend fun saveUserAccount(uid: String, email: String, name: String, photoUrl: String, refreshToken: String) {

@@ -35,7 +35,8 @@ data class ReleaseUpdateInfo(
     val releaseNotes: String,
     val apkUrl: String,
     val releaseHtmlUrl: String,
-    val isUpdateAvailable: Boolean
+    val isUpdateAvailable: Boolean,
+    val isPrivateRepoError: Boolean = false
 )
 
 object AppUpdateChecker {
@@ -94,12 +95,46 @@ object AppUpdateChecker {
         return false
     }
 
-    suspend fun check(repoOverride: String? = null): Result<ReleaseUpdateInfo> = withContext(Dispatchers.IO) {
+    suspend fun check(
+        repoOverride: String? = null,
+        tokenOverride: String? = null
+    ): Result<ReleaseUpdateInfo> = withContext(Dispatchers.IO) {
         runCatching {
             val repo = resolveRepo(repoOverride)
-            val latestJson = fetchReleaseJson("https://api.github.com/repos/$repo/releases/latest")
-                ?: fetchFirstFromList("https://api.github.com/repos/$repo/releases?per_page=5")
-                ?: error("No release found yet for $repo")
+            val token = tokenOverride?.trim().orEmpty()
+            val cacheBust = System.currentTimeMillis()
+            val latestJson = fetchReleaseJson("https://api.github.com/repos/$repo/releases/latest?t=$cacheBust", token)
+                ?: fetchFirstFromList("https://api.github.com/repos/$repo/releases?per_page=10&t=$cacheBust", token)
+
+            if (latestJson == null) {
+                // Fallback: zero rate-limit 302 redirect on github.com/<repo>/releases/latest
+                val redirectedTag = fetchLatestTagViaRedirect(repo)
+                if (!redirectedTag.isNullOrBlank()) {
+                    val v = redirectedTag.removePrefix("v").removePrefix("V")
+                    return@runCatching ReleaseUpdateInfo(
+                        repo = repo,
+                        tagName = redirectedTag,
+                        versionName = v,
+                        releaseName = "My Helper $redirectedTag",
+                        releaseNotes = "Tap Download to install the latest APK release from GitHub.",
+                        apkUrl = "https://github.com/$repo/releases/latest/download/MyHelper-latest.apk",
+                        releaseHtmlUrl = "https://github.com/$repo/releases/tag/$redirectedTag",
+                        isUpdateAvailable = isNewerVersion(v, BuildConfig.VERSION_NAME),
+                        isPrivateRepoError = false
+                    )
+                }
+                return@runCatching ReleaseUpdateInfo(
+                    repo = repo,
+                    tagName = "v${BuildConfig.VERSION_NAME}",
+                    versionName = BuildConfig.VERSION_NAME,
+                    releaseName = "My Helper",
+                    releaseNotes = "Repository appears to be Private or has no published Release yet.",
+                    apkUrl = "https://github.com/$repo/releases",
+                    releaseHtmlUrl = "https://github.com/$repo/releases",
+                    isUpdateAvailable = false,
+                    isPrivateRepoError = true
+                )
+            }
 
             val tagName = latestJson.optString("tag_name", "").trim()
             val versionName = tagName.removePrefix("v").removePrefix("V").ifBlank {
@@ -133,43 +168,71 @@ object AppUpdateChecker {
                 releaseNotes = releaseNotes,
                 apkUrl = apkUrl,
                 releaseHtmlUrl = htmlUrl,
-                isUpdateAvailable = isNewerVersion(versionName, BuildConfig.VERSION_NAME)
+                isUpdateAvailable = isNewerVersion(versionName, BuildConfig.VERSION_NAME),
+                isPrivateRepoError = false
             )
         }
     }
 
-    private fun fetchReleaseJson(url: String): JSONObject? {
-        val req = Request.Builder()
+    private fun fetchReleaseJson(url: String, token: String): JSONObject? {
+        val builder = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.github+json")
             .header("Cache-Control", "no-cache")
             .header("User-Agent", "MyHelper-Android/${BuildConfig.VERSION_NAME}")
-            .build()
-        return httpClient.newCall(req).execute().use { res ->
-            if (res.code == 404) return@use null
-            if (!res.isSuccessful) error("HTTP ${res.code}")
-            val body = res.body?.string().orEmpty()
-            if (body.isBlank()) null else JSONObject(body)
+        if (token.isNotBlank()) {
+            builder.header("Authorization", "Bearer $token")
         }
+        return runCatching {
+            httpClient.newCall(builder.build()).execute().use { res ->
+                if (res.code == 404 || res.code == 403 || res.code == 401) return@use null
+                if (!res.isSuccessful) return@use null
+                val body = res.body?.string().orEmpty()
+                if (body.isBlank()) null else JSONObject(body)
+            }
+        }.getOrNull()
     }
 
-    private fun fetchFirstFromList(url: String): JSONObject? {
-        val req = Request.Builder()
+    private fun fetchFirstFromList(url: String, token: String): JSONObject? {
+        val builder = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.github+json")
             .header("Cache-Control", "no-cache")
             .header("User-Agent", "MyHelper-Android/${BuildConfig.VERSION_NAME}")
-            .build()
-        return httpClient.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) return@use null
-            val body = res.body?.string().orEmpty()
-            val arr = JSONArray(body)
-            for (i in 0 until arr.length()) {
-                val item = arr.optJSONObject(i) ?: continue
-                if (!item.optBoolean("draft", false)) return@use item
-            }
-            if (arr.length() > 0) arr.optJSONObject(0) else null
+        if (token.isNotBlank()) {
+            builder.header("Authorization", "Bearer $token")
         }
+        return runCatching {
+            httpClient.newCall(builder.build()).execute().use { res ->
+                if (!res.isSuccessful) return@use null
+                val body = res.body?.string().orEmpty()
+                val arr = JSONArray(body)
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    if (!item.optBoolean("draft", false)) return@use item
+                }
+                if (arr.length() > 0) arr.optJSONObject(0) else null
+            }
+        }.getOrNull()
+    }
+
+    private fun fetchLatestTagViaRedirect(repo: String): String? {
+        return runCatching {
+            val noFollow = httpClient.newBuilder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
+            val req = Request.Builder()
+                .url("https://github.com/$repo/releases/latest")
+                .header("User-Agent", "MyHelper-Android/${BuildConfig.VERSION_NAME}")
+                .build()
+            noFollow.newCall(req).execute().use { res ->
+                val loc = res.header("Location").orEmpty()
+                val idx = loc.indexOf("/releases/tag/")
+                if (idx >= 0) loc.substring(idx + "/releases/tag/".length).substringBefore('?').substringBefore('#').trim()
+                else null
+            }
+        }.getOrNull()
     }
 
     fun postUpdateNotification(context: Context, info: ReleaseUpdateInfo) {

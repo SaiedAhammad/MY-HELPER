@@ -1,21 +1,33 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowLeftRight,
   Briefcase,
   Calculator,
+  Camera,
+  FileSearch,
   FileStack,
   FileText,
   FolderArchive,
+  Gauge,
   Image as ImageIcon,
+  KeyRound,
   Languages,
   LayoutGrid,
   Lock,
   Menu,
   Mic,
   Minimize2,
+  Music,
+  QrCode,
   RefreshCw,
+  ScanText,
+  Scissors,
   Settings,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Wallet,
 } from 'lucide-react';
 import { WebAppItem } from '../../types/app';
 import { StringResources } from '../../i18n/strings';
@@ -33,36 +45,179 @@ import { ImageResizerPanel } from '../tools/ImageResizerPanel';
 import { LockerPanel } from '../tools/LockerPanel';
 import { VoiceRecorderPanel } from '../tools/VoiceRecorderPanel';
 import { ZipToolPanel } from '../tools/ZipToolPanel';
+import { DocumentScannerPanel } from '../tools/DocumentScannerPanel';
+import { QrBarcodePanel } from '../tools/QrBarcodePanel';
+import { PdfSplitExtractPanel } from '../tools/PdfSplitExtractPanel';
+import { OcrScannerPanel } from '../tools/OcrScannerPanel';
+import { PasswordManagerPanel } from '../tools/PasswordManagerPanel';
+import { AppLockPanel } from '../tools/AppLockPanel';
+import { VideoToAudioPanel } from '../tools/VideoToAudioPanel';
+import { MediaTrimmerPanel } from '../tools/MediaTrimmerPanel';
+import { PassportPhotoPanel } from '../tools/PassportPhotoPanel';
+import { ExpenseTrackerPanel } from '../tools/ExpenseTrackerPanel';
+import { SpeedTestPanel } from '../tools/SpeedTestPanel';
 
-type HomeToolSubView =
-  | null
-  | 'myapps'
+type HubId =
+  | 'translator'
+  | 'pdf_docs'
+  | 'media'
+  | 'security'
+  | 'finance'
+  | 'utilities';
+
+type ToolId =
   | 'texttranslate'
   | 'translator'
-  | 'docs'
   | 'picture'
   | 'proenglish'
-  | 'calculator'
   | 'pdf'
+  | 'pdfsplit'
+  | 'docscanner'
+  | 'ocrscanner'
+  | 'docs'
+  | 'zip'
   | 'imageresizer'
-  | 'locker'
+  | 'passport'
   | 'recorder'
-  | 'zip';
+  | 'video2audio'
+  | 'trimmer'
+  | 'locker'
+  | 'passwords'
+  | 'applock'
+  | 'calculator'
+  | 'expense'
+  | 'qr'
+  | 'speedtest'
+  | 'myapps';
 
-const VALID_SUB_VIEWS = [
-  'myapps',
-  'texttranslate',
-  'translator',
-  'docs',
-  'picture',
-  'proenglish',
-  'calculator',
-  'pdf',
-  'imageresizer',
-  'locker',
-  'recorder',
-  'zip',
+interface ToolTabDef {
+  id: ToolId;
+  labelEn: string;
+  labelBn: string;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+}
+
+interface HubDef {
+  id: HubId;
+  titleEn: string;
+  titleBn: string;
+  descEn: string;
+  descBn: string;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  gradStart: string;
+  gradEnd: string;
+  glow: string;
+  tabs: ToolTabDef[];
+}
+
+const HUBS: HubDef[] = [
+  {
+    id: 'translator',
+    titleEn: 'Translator Suite',
+    titleBn: 'ট্রান্সলেটর',
+    descEn: 'Text, live voice, picture OCR & Pro English',
+    descBn: 'টেক্সট, ভয়েস, ছবির লেখা ও প্রো ইংলিশ',
+    icon: Languages,
+    gradStart: '#22D3EE',
+    gradEnd: '#2563EB',
+    glow: 'rgba(37, 99, 235, 0.44)',
+    tabs: [
+      { id: 'texttranslate', labelEn: 'Text Translate', labelBn: 'টেক্সট', icon: ArrowLeftRight },
+      { id: 'translator', labelEn: 'Live Voice', labelBn: 'লাইভ ভয়েস', icon: Languages },
+      { id: 'picture', labelEn: 'Picture OCR', labelBn: 'ছবি অনুবাদ', icon: ImageIcon },
+      { id: 'proenglish', labelEn: 'Pro English', labelBn: 'প্রো ইংলিশ', icon: Briefcase },
+    ],
+  },
+  {
+    id: 'pdf_docs',
+    titleEn: 'PDF & Docs',
+    titleBn: 'PDF ও ডকুমেন্টস',
+    descEn: 'PDF maker, split, scanner, OCR, docs & ZIP',
+    descBn: 'PDF, স্প্লিট, স্ক্যানার, OCR, ডক্স ও ZIP',
+    icon: FileStack,
+    gradStart: '#FB7185',
+    gradEnd: '#DC2626',
+    glow: 'rgba(220, 38, 38, 0.44)',
+    tabs: [
+      { id: 'pdf', labelEn: 'PDF Tools', labelBn: 'PDF টুলস', icon: FileStack },
+      { id: 'pdfsplit', labelEn: 'Split & Extract', labelBn: 'স্প্লিট / ছবি', icon: FileSearch },
+      { id: 'docscanner', labelEn: 'Doc Scanner', labelBn: 'ডক স্ক্যানার', icon: Camera },
+      { id: 'ocrscanner', labelEn: 'OCR Text', labelBn: 'OCR কপি', icon: ScanText },
+      { id: 'docs', labelEn: 'Analyze Docs', labelBn: 'এনালাইজ ডক্স', icon: FileText },
+      { id: 'zip', labelEn: 'ZIP / Unzip', labelBn: 'জিপ / আনজিপ', icon: FolderArchive },
+    ],
+  },
+  {
+    id: 'media',
+    titleEn: 'Photo & Media',
+    titleBn: 'ছবি ও মিডিয়া',
+    descEn: 'Resize, passport photo, recorder, MP3 & trim',
+    descBn: 'রিসাইজ, পাসপোর্ট ফটো, রেকর্ডার, MP3 ও ট্রিম',
+    icon: Sparkles,
+    gradStart: '#F472B6',
+    gradEnd: '#9333EA',
+    glow: 'rgba(147, 51, 234, 0.44)',
+    tabs: [
+      { id: 'imageresizer', labelEn: 'Image Resizer', labelBn: 'রিসাইজার', icon: Minimize2 },
+      { id: 'passport', labelEn: 'Passport & BG', labelBn: 'পাসপোর্ট ফটো', icon: Camera },
+      { id: 'recorder', labelEn: 'Voice Recorder', labelBn: 'ভয়েস রেকর্ডার', icon: Mic },
+      { id: 'video2audio', labelEn: 'Video → MP3', labelBn: 'ভিডিও → অডিও', icon: Music },
+      { id: 'trimmer', labelEn: 'Audio/Video Trim', labelBn: 'ট্রিমার', icon: Scissors },
+    ],
+  },
+  {
+    id: 'security',
+    titleEn: 'Security & Vault',
+    titleBn: 'নিরাপত্তা ও লকার',
+    descEn: 'Private locker, password vault & app lock',
+    descBn: 'লকার, পাসওয়ার্ড ম্যানেজার ও অ্যাপ লক',
+    icon: ShieldCheck,
+    gradStart: '#F59E0B',
+    gradEnd: '#B91C1C',
+    glow: 'rgba(185, 28, 28, 0.44)',
+    tabs: [
+      { id: 'locker', labelEn: 'Private Locker', labelBn: 'প্রাইভেট লকার', icon: Lock },
+      { id: 'passwords', labelEn: 'Passwords', labelBn: 'পাসওয়ার্ড', icon: KeyRound },
+      { id: 'applock', labelEn: 'App Lock', labelBn: 'অ্যাপ লক', icon: Smartphone },
+    ],
+  },
+  {
+    id: 'finance',
+    titleEn: 'Calc & Finance',
+    titleBn: 'ক্যালকুলেটর ও হিসাব',
+    descEn: 'Scientific calculator, currency & budget tracker',
+    descBn: 'ক্যালকুলেটর ও দৈনিক আয়-ব্যয় ট্র্যাকার',
+    icon: Wallet,
+    gradStart: '#FFB347',
+    gradEnd: '#EA580C',
+    glow: 'rgba(234, 88, 12, 0.44)',
+    tabs: [
+      { id: 'expense', labelEn: 'Budget Tracker', labelBn: 'আয়-ব্যয়', icon: Wallet },
+      { id: 'calculator', labelEn: 'Calculator', labelBn: 'ক্যালকুলেটর', icon: Calculator },
+    ],
+  },
+  {
+    id: 'utilities',
+    titleEn: 'Smart Utilities',
+    titleBn: 'স্মার্ট টুলস',
+    descEn: 'QR/barcode scanner & internet speed test',
+    descBn: 'QR/বারকোড স্ক্যানার ও স্পিড টেস্ট',
+    icon: QrCode,
+    gradStart: '#5EEAD4',
+    gradEnd: '#0F766E',
+    glow: 'rgba(15, 118, 110, 0.44)',
+    tabs: [
+      { id: 'qr', labelEn: 'QR & Barcode', labelBn: 'QR / বারকোড', icon: QrCode },
+      { id: 'speedtest', labelEn: 'Speed Test', labelBn: 'স্পিড টেস্ট', icon: Gauge },
+    ],
+  },
 ];
+
+const VALID_HUB_IDS = HUBS.map((h) => h.id);
+
+function findHubForTool(tool: ToolId): HubDef | undefined {
+  return HUBS.find((h) => h.tabs.some((t) => t.id === tool));
+}
 
 interface HomeScreenProps {
   strings: StringResources;
@@ -92,11 +247,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onShowToast,
 }) => {
   const isBangla = strings.navHome === 'হোম';
-  const [subView, setSubView] = useState<HomeToolSubView>(() => {
+
+  const [activeHubId, setActiveHubId] = useState<HubId | null>(() => {
     try {
-      const saved = sessionStorage.getItem('myhelper_home_tool');
-      if (saved && VALID_SUB_VIEWS.includes(saved)) {
-        return saved as HomeToolSubView;
+      const saved = sessionStorage.getItem('myhelper_home_hub');
+      if (saved && VALID_HUB_IDS.includes(saved as HubId)) {
+        return saved as HubId;
       }
     } catch {
       // ignore
@@ -104,83 +260,139 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return null;
   });
 
+  const [activeToolId, setActiveToolId] = useState<ToolId | null>(() => {
+    try {
+      const saved = sessionStorage.getItem('myhelper_home_tool') as ToolId | null;
+      if (saved && findHubForTool(saved)) {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+
+  const [showCalcOverlay, setShowCalcOverlay] = useState(false);
+  const [showMyApps, setShowMyApps] = useState(() => {
+    try {
+      return sessionStorage.getItem('myhelper_home_myapps') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const openMyApps = useCallback(() => {
+    setActiveHubId(null);
+    setActiveToolId(null);
+    setShowMyApps(true);
+    try {
+      window.history.pushState({ myhelperMyApps: true }, '');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const closeMyApps = useCallback(() => {
+    setShowMyApps(false);
+  }, []);
+
+  const openHub = useCallback((hubId: HubId, preferredTool?: ToolId) => {
+    const hub = HUBS.find((h) => h.id === hubId);
+    if (!hub) return;
+    const nextTool = preferredTool && hub.tabs.some((t) => t.id === preferredTool)
+      ? preferredTool
+      : hub.tabs[0].id;
+    setShowMyApps(false);
+    setActiveHubId(hubId);
+    setActiveToolId(nextTool);
+    try {
+      window.history.pushState({ myhelperHub: hubId, tool: nextTool }, '');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const closeHub = useCallback(() => {
+    setShowCalcOverlay(false);
+    setActiveHubId(null);
+    setActiveToolId(null);
+  }, []);
+
+  // Persist active hub & tab for soft reloads
   useEffect(() => {
     try {
-      if (subView) {
-        sessionStorage.setItem('myhelper_home_tool', subView);
+      if (showMyApps) {
+        sessionStorage.setItem('myhelper_home_myapps', '1');
+      } else {
+        sessionStorage.removeItem('myhelper_home_myapps');
+      }
+      if (activeHubId) {
+        sessionStorage.setItem('myhelper_home_hub', activeHubId);
+      } else {
+        sessionStorage.removeItem('myhelper_home_hub');
+      }
+      if (activeToolId) {
+        sessionStorage.setItem('myhelper_home_tool', activeToolId);
       } else {
         sessionStorage.removeItem('myhelper_home_tool');
       }
     } catch {
       // ignore
     }
-  }, [subView]);
+  }, [activeHubId, activeToolId, showMyApps]);
 
-  if (subView === 'calculator') {
+  // Browser / Android hardware Back button pops calculator overlay, My Apps, or active Hub instead of exiting
+  useEffect(() => {
+    const onPopState = () => {
+      if (showCalcOverlay) {
+        setShowCalcOverlay(false);
+        return;
+      }
+      if (showMyApps) {
+        closeMyApps();
+        return;
+      }
+      if (activeHubId !== null) {
+        closeHub();
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [activeHubId, closeHub, closeMyApps, showCalcOverlay, showMyApps]);
+
+  const activeHub = activeHubId ? HUBS.find((h) => h.id === activeHubId) ?? null : null;
+
+  if (showCalcOverlay) {
     return (
       <CalculatorPanel
-        onClose={() => setSubView(null)}
+        onClose={() => setShowCalcOverlay(false)}
         isBangla={isBangla}
         onShowToast={onShowToast}
       />
     );
   }
 
-  if (subView !== null) {
-    const subTitle =
-      subView === 'myapps'
-        ? strings.myAppsTitle
-        : subView === 'texttranslate'
-          ? isBangla
-            ? 'টেক্সট ট্রান্সলেটর'
-            : 'Text Translator'
-          : subView === 'translator'
-            ? strings.aiLiveTranslateTitle
-            : subView === 'docs'
-              ? strings.aiAnalyzeDocsTitle
-              : subView === 'picture'
-                ? isBangla
-                  ? 'পিকচার ট্রান্সলেটর'
-                  : 'Picture Translator'
-                : subView === 'pdf'
-                  ? isBangla
-                    ? 'PDF টুলস'
-                    : 'PDF Tools'
-                  : subView === 'imageresizer'
-                    ? isBangla
-                      ? 'ইমেজ রিসাইজার'
-                      : 'Image Resizer'
-                    : subView === 'locker'
-                      ? isBangla
-                        ? 'প্রাইভেট লকার'
-                        : 'Private Locker'
-                      : subView === 'recorder'
-                        ? isBangla
-                          ? 'ভয়েস রেকর্ডার'
-                          : 'Voice Recorder'
-                        : subView === 'zip'
-                          ? isBangla
-                            ? 'জিপ ও আনজিপ'
-                            : 'ZIP & Unzip'
-                          : isBangla
-                            ? 'প্রফেশনাল ইংলিশ'
-                            : 'Professional English';
-
+  if (showMyApps) {
     return (
       <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-36 animate-page-enter">
         <header className="flex items-center justify-between gap-3 mb-5">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => setSubView(null)}
+              onClick={closeMyApps}
               aria-label={strings.navHome}
               className="w-11 h-11 rounded-2xl app-card border flex items-center justify-center soft-3d-card cursor-pointer helper-press shrink-0"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
-            <h1 className="text-2xl sm:text-[26px] font-extrabold tracking-tight truncate">
-              {subTitle}
-            </h1>
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight truncate">
+                {strings.myAppsTitle}
+              </h1>
+              <p className="text-[11px] app-muted truncate">
+                {strings.toolMyAppsDesc}
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -192,7 +404,188 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </button>
         </header>
 
-        {subView === 'myapps' && (
+        <MyAppsSection
+          strings={strings}
+          apps={webApps}
+          onAddApp={onAddApp}
+          onUpdateApp={onUpdateApp}
+          onDeleteApp={onDeleteApp}
+          onLaunchApp={onLaunchApp}
+        />
+      </div>
+    );
+  }
+
+  if (activeHub) {
+    const currentTool: ToolId =
+      activeToolId && activeHub.tabs.some((t) => t.id === activeToolId)
+        ? activeToolId
+        : activeHub.tabs[0].id;
+
+    return (
+      <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-36 animate-page-enter">
+        <header className="flex items-center justify-between gap-3 mb-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={closeHub}
+              aria-label={strings.navHome}
+              className="w-11 h-11 rounded-2xl app-card border flex items-center justify-center soft-3d-card cursor-pointer helper-press shrink-0"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight truncate">
+                {isBangla ? activeHub.titleBn : activeHub.titleEn}
+              </h1>
+              <p className="text-[11px] app-muted truncate">
+                {isBangla ? activeHub.descBn : activeHub.descEn}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenMenu}
+            aria-label={strings.menuTitle}
+            className="w-11 h-11 rounded-2xl app-card border flex items-center justify-center soft-3d-card cursor-pointer helper-press shrink-0"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+        </header>
+
+        {/* Scrollable grouped tool tabs inside this Hub */}
+        <div
+          role="tablist"
+          aria-label={isBangla ? activeHub.titleBn : activeHub.titleEn}
+          className="flex items-center gap-2 overflow-x-auto pb-2 mb-5 no-scrollbar"
+        >
+          {activeHub.tabs.map((tab) => {
+            const TabIcon = tab.icon;
+            const selected = currentTool === tab.id;
+            return (
+              <button
+                key={tab.id}
+                role="tab"
+                type="button"
+                aria-selected={selected}
+                onClick={() => {
+                  if (tab.id === 'calculator') {
+                    setShowCalcOverlay(true);
+                    return;
+                  }
+                  setActiveToolId(tab.id);
+                }}
+                className={`shrink-0 min-h-[42px] px-3.5 rounded-2xl border text-xs font-bold flex items-center gap-2 transition-all cursor-pointer helper-press ${
+                  selected
+                    ? 'text-white border-transparent shadow-lg'
+                    : 'app-card hover:border-[#147D83]/60 dark:hover:border-[#7FF0E8]/60'
+                }`}
+                style={
+                  selected
+                    ? {
+                        background: `linear-gradient(135deg, ${activeHub.gradStart}, ${activeHub.gradEnd})`,
+                        boxShadow: `0 6px 16px -4px ${activeHub.glow}`,
+                      }
+                    : undefined
+                }
+              >
+                <TabIcon className="w-4 h-4 shrink-0" strokeWidth={2.2} />
+                <span className="whitespace-nowrap">
+                  {isBangla ? tab.labelBn : tab.labelEn}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Render selected tool panel */}
+        {currentTool === 'texttranslate' && (
+          <TextTranslatorPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+        {currentTool === 'translator' && (
+          <div className="space-y-6">
+            <LiveTranslatePanel strings={strings} onShowToast={onShowToast} />
+            <TranscribeAudioPanel strings={strings} onShowToast={onShowToast} />
+          </div>
+        )}
+        {currentTool === 'picture' && (
+          <PictureTranslatorPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+        {currentTool === 'proenglish' && (
+          <ProEnglishPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+
+        {currentTool === 'pdf' && (
+          <PdfToolsPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+        {currentTool === 'pdfsplit' && (
+          <PdfSplitExtractPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+        {currentTool === 'docscanner' && (
+          <DocumentScannerPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+        {currentTool === 'ocrscanner' && (
+          <OcrScannerPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+        {currentTool === 'docs' && (
+          <AnalyzeDocsPanel strings={strings} onShowToast={onShowToast} />
+        )}
+        {currentTool === 'zip' && (
+          <ZipToolPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+
+        {currentTool === 'imageresizer' && (
+          <ImageResizerPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+        {currentTool === 'passport' && (
+          <PassportPhotoPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+        {currentTool === 'recorder' && (
+          <VoiceRecorderPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+        {currentTool === 'video2audio' && (
+          <VideoToAudioPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+        {currentTool === 'trimmer' && (
+          <MediaTrimmerPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+
+        {currentTool === 'locker' && (
+          <LockerPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+        {currentTool === 'passwords' && (
+          <PasswordManagerPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+        {currentTool === 'applock' && (
+          <AppLockPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+
+        {currentTool === 'expense' && (
+          <ExpenseTrackerPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+        {currentTool === 'calculator' && (
+          <div className="rounded-3xl app-card border p-6 text-center space-y-3">
+            <Calculator className="w-10 h-10 mx-auto app-accent-text" />
+            <div className="font-extrabold text-base">
+              {isBangla ? 'সায়েন্টিফিক ক্যালকুলেটর' : 'Scientific Calculator'}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCalcOverlay(true)}
+              className="min-h-[44px] px-5 rounded-2xl bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-sm font-bold cursor-pointer helper-press"
+            >
+              {isBangla ? 'ক্যালকুলেটর খুলুন' : 'Open Calculator'}
+            </button>
+          </div>
+        )}
+
+        {currentTool === 'qr' && (
+          <QrBarcodePanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+        {currentTool === 'speedtest' && (
+          <SpeedTestPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+        {currentTool === 'myapps' && (
           <MyAppsSection
             strings={strings}
             apps={webApps}
@@ -202,186 +595,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             onLaunchApp={onLaunchApp}
           />
         )}
-
-        {subView === 'texttranslate' && (
-          <TextTranslatorPanel isBangla={isBangla} onShowToast={onShowToast} />
-        )}
-
-        {subView === 'translator' && (
-          <div className="space-y-6">
-            <LiveTranslatePanel strings={strings} onShowToast={onShowToast} />
-            <TranscribeAudioPanel strings={strings} onShowToast={onShowToast} />
-          </div>
-        )}
-
-        {subView === 'docs' && (
-          <AnalyzeDocsPanel strings={strings} onShowToast={onShowToast} />
-        )}
-
-        {subView === 'picture' && (
-          <PictureTranslatorPanel isBangla={isBangla} onShowToast={onShowToast} />
-        )}
-
-        {subView === 'proenglish' && (
-          <ProEnglishPanel isBangla={isBangla} onShowToast={onShowToast} />
-        )}
-
-        {subView === 'pdf' && (
-          <PdfToolsPanel isBangla={isBangla} onShowToast={onShowToast} />
-        )}
-
-        {subView === 'imageresizer' && (
-          <ImageResizerPanel isBangla={isBangla} onShowToast={onShowToast} />
-        )}
-
-        {subView === 'locker' && (
-          <LockerPanel isBangla={isBangla} onShowToast={onShowToast} />
-        )}
-
-        {subView === 'recorder' && (
-          <VoiceRecorderPanel isBangla={isBangla} onShowToast={onShowToast} />
-        )}
-
-        {subView === 'zip' && (
-          <ZipToolPanel isBangla={isBangla} onShowToast={onShowToast} />
-        )}
       </div>
     );
   }
-
-  const tools = [
-    {
-      id: 'calculator' as const,
-      title: isBangla ? 'ক্যালকুলেটর' : 'Calculator',
-      desc: isBangla
-        ? 'সায়েন্টিফিক, হিস্ট্রি, কারেন্সি ও ইউনিট'
-        : 'Scientific, history, currency & units',
-      icon: Calculator,
-      gradStart: '#FFB347',
-      gradEnd: '#FF6B00',
-      glow: 'rgba(255, 149, 0, 0.45)',
-      onClick: () => setSubView('calculator'),
-    },
-    {
-      id: 'texttranslate' as const,
-      title: isBangla ? 'টেক্সট ট্রান্সলেটর' : 'Text Translator',
-      desc: isBangla
-        ? 'লিখে বা পেস্ট করে দ্রুত অনুবাদ'
-        : 'Instant text-to-text translate',
-      icon: ArrowLeftRight,
-      gradStart: '#22D3EE',
-      gradEnd: '#2563EB',
-      glow: 'rgba(37, 99, 235, 0.42)',
-      onClick: () => setSubView('texttranslate'),
-    },
-    {
-      id: 'translator' as const,
-      title: strings.aiLiveTranslateTitle,
-      desc: strings.toolLiveTranslatorDesc,
-      icon: Languages,
-      gradStart: '#2DD4BF',
-      gradEnd: '#0E7490',
-      glow: 'rgba(14, 116, 144, 0.42)',
-      onClick: () => setSubView('translator'),
-    },
-    {
-      id: 'picture' as const,
-      title: isBangla ? 'পিকচার ট্রান্সলেটর' : 'Picture Translator',
-      desc: isBangla ? 'ছবির লেখা পড়ে অনুবাদ' : 'Translate text from photos',
-      icon: ImageIcon,
-      gradStart: '#38BDF8',
-      gradEnd: '#4F46E5',
-      glow: 'rgba(56, 189, 248, 0.42)',
-      onClick: () => setSubView('picture'),
-    },
-    {
-      id: 'locker' as const,
-      title: isBangla ? 'প্রাইভেট লকার' : 'Private Locker',
-      desc: isBangla
-        ? 'পাসওয়ার্ডসহ ছবি, ভিডিও, অডিও ও ফাইল'
-        : 'Password vault with categories',
-      icon: Lock,
-      gradStart: '#F59E0B',
-      gradEnd: '#B91C1C',
-      glow: 'rgba(185, 28, 28, 0.44)',
-      onClick: () => setSubView('locker'),
-    },
-    {
-      id: 'recorder' as const,
-      title: isBangla ? 'ভয়েস রেকর্ডার' : 'Voice Recorder',
-      desc: isBangla
-        ? 'ক্লিয়ার অডিও রেকর্ড ও প্লেব্যাক'
-        : 'Record, pause & play audio clips',
-      icon: Mic,
-      gradStart: '#FB7185',
-      gradEnd: '#E11D48',
-      glow: 'rgba(225, 29, 72, 0.44)',
-      onClick: () => setSubView('recorder'),
-    },
-    {
-      id: 'zip' as const,
-      title: isBangla ? 'জিপ / আনজিপ' : 'ZIP & Unzip',
-      desc: isBangla
-        ? 'পাসওয়ার্ডযুক্ত ZIP আনজিপ ও তৈরি'
-        : 'Unzip password archives & pack',
-      icon: FolderArchive,
-      gradStart: '#A78BFA',
-      gradEnd: '#4F46E5',
-      glow: 'rgba(79, 70, 229, 0.44)',
-      onClick: () => setSubView('zip'),
-    },
-    {
-      id: 'pdf' as const,
-      title: isBangla ? 'PDF টুলস' : 'PDF Tools',
-      desc: isBangla ? 'ছবি → PDF, মার্জ ও কমপ্রেস' : 'Image to PDF, merge & compress',
-      icon: FileStack,
-      gradStart: '#FB7185',
-      gradEnd: '#DC2626',
-      glow: 'rgba(220, 38, 38, 0.42)',
-      onClick: () => setSubView('pdf'),
-    },
-    {
-      id: 'imageresizer' as const,
-      title: isBangla ? 'ইমেজ রিসাইজার' : 'Image Resizer',
-      desc: isBangla ? 'সাইজ ও কোয়ালিটি কমপ্রেস' : 'Resize & compress photos',
-      icon: Minimize2,
-      gradStart: '#F472B6',
-      gradEnd: '#9333EA',
-      glow: 'rgba(147, 51, 234, 0.42)',
-      onClick: () => setSubView('imageresizer'),
-    },
-    {
-      id: 'proenglish' as const,
-      title: isBangla ? 'প্রফেশনাল ইংলিশ' : 'Professional English',
-      desc: isBangla ? 'বাংলা থেকে ক্লায়েন্ট-রেডি ইংরেজি' : 'Client-ready English messages',
-      icon: Briefcase,
-      gradStart: '#34D399',
-      gradEnd: '#059669',
-      glow: 'rgba(5, 150, 105, 0.42)',
-      onClick: () => setSubView('proenglish'),
-    },
-    {
-      id: 'docs' as const,
-      title: strings.aiAnalyzeDocsTitle,
-      desc: strings.aiAnalyzeDocsDesc,
-      icon: FileText,
-      gradStart: '#818CF8',
-      gradEnd: '#4338CA',
-      glow: 'rgba(79, 70, 229, 0.42)',
-      onClick: () => setSubView('docs'),
-    },
-    {
-      id: 'myapps' as const,
-      title: strings.myAppsTitle,
-      desc: strings.toolMyAppsDesc,
-      icon: LayoutGrid,
-      gradStart: '#5EEAD4',
-      gradEnd: '#0F766E',
-      glow: 'rgba(20, 125, 131, 0.44)',
-      badge: webApps.length > 0 ? String(webApps.length) : undefined,
-      onClick: () => setSubView('myapps'),
-    },
-  ];
 
   return (
     <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-36 animate-page-enter">
@@ -418,46 +634,95 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       </header>
 
-      {/* Compact Tools Hub with glossy multi-stop gradient squircle icons */}
+      {/* Standalone My Apps card (kept outside all tool hubs) */}
       <section className="mt-7">
-        <h2 className="text-base sm:text-lg font-extrabold tracking-tight px-0.5 mb-3">
-          {strings.allToolsHeading}
-        </h2>
+        <button
+          type="button"
+          onClick={openMyApps}
+          className="group w-full text-left rounded-3xl app-card border p-4 soft-3d-card flex items-center justify-between gap-3 cursor-pointer helper-press hover:border-[#147D83]/60 dark:hover:border-[#7FF0E8]/60"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div
+              className="relative w-12 h-12 rounded-[16px] flex items-center justify-center text-white shrink-0 overflow-hidden ring-1 ring-inset ring-white/35 transition-transform duration-200 group-hover:scale-105"
+              style={{
+                background: 'linear-gradient(145deg, #2DD4BF 0%, #0F766E 100%)',
+                boxShadow: '0 10px 22px -6px rgba(15, 118, 110, 0.44), inset 0 1px 1px rgba(255,255,255,0.55)',
+              }}
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-1/2 rounded-b-[40%] bg-gradient-to-b from-white/45 via-white/15 to-transparent"
+              />
+              <LayoutGrid
+                className="relative w-[24px] h-[24px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]"
+                strokeWidth={2.2}
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm sm:text-[15px] font-extrabold tracking-tight truncate">
+                {strings.myAppsTitle}
+              </div>
+              <p className="mt-0.5 text-[11px] app-muted truncate">
+                {strings.toolMyAppsDesc}
+              </p>
+            </div>
+          </div>
+          {webApps.length > 0 && (
+            <span className="min-w-[26px] h-[24px] px-2 rounded-full bg-[#147D83]/15 dark:bg-[#7FF0E8]/15 text-[#147D83] dark:text-[#7FF0E8] text-xs font-extrabold flex items-center justify-center tabular-nums shrink-0">
+              {webApps.length}
+            </span>
+          )}
+        </button>
+      </section>
+
+      {/* 6 Cohesive Grouped Tool Hubs */}
+      <section className="mt-6">
+        <div className="flex items-center justify-between px-0.5 mb-3">
+          <h2 className="text-base sm:text-lg font-extrabold tracking-tight">
+            {strings.allToolsHeading}
+          </h2>
+          <span className="text-[11px] font-bold app-muted">
+            {isBangla ? '৬টি ক্যাটাগরি · ২২টি টুল' : '6 Hubs · 22 Tools'}
+          </span>
+        </div>
+
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
-          {tools.map((tool) => {
-            const Icon = tool.icon;
+          {HUBS.map((hub) => {
+            const Icon = hub.icon;
             return (
               <button
-                key={tool.id}
+                key={hub.id}
                 type="button"
-                onClick={tool.onClick}
-                className="group text-left rounded-3xl app-card border p-4 soft-3d-card flex flex-col justify-between gap-3 cursor-pointer helper-press hover:border-[#147D83]/60 dark:hover:border-[#7FF0E8]/60"
+                onClick={() => openHub(hub.id)}
+                className="group text-left rounded-3xl app-card border p-4 soft-3d-card flex flex-col justify-between gap-3.5 cursor-pointer helper-press hover:border-[#147D83]/60 dark:hover:border-[#7FF0E8]/60"
               >
                 <div className="flex items-center justify-between gap-2 w-full">
                   <div
                     className="relative w-12 h-12 rounded-[16px] flex items-center justify-center text-white shrink-0 overflow-hidden ring-1 ring-inset ring-white/35 transition-transform duration-200 group-hover:scale-105"
                     style={{
-                      background: `linear-gradient(145deg, ${tool.gradStart} 0%, ${tool.gradEnd} 100%)`,
-                      boxShadow: `0 10px 22px -6px ${tool.glow}, inset 0 1px 1px rgba(255,255,255,0.55)`,
+                      background: `linear-gradient(145deg, ${hub.gradStart} 0%, ${hub.gradEnd} 100%)`,
+                      boxShadow: `0 10px 22px -6px ${hub.glow}, inset 0 1px 1px rgba(255,255,255,0.55)`,
                     }}
                   >
-                    {/* Top specular glass sheen */}
                     <span
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-x-0 top-0 h-1/2 rounded-b-[40%] bg-gradient-to-b from-white/45 via-white/15 to-transparent"
                     />
-                    <Icon className="relative w-[23px] h-[23px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]" strokeWidth={2.2} />
+                    <Icon
+                      className="relative w-[24px] h-[24px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]"
+                      strokeWidth={2.2}
+                    />
                   </div>
-                  {tool.badge && (
-                    <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-[11px] font-bold flex items-center justify-center tabular-nums">
-                      {tool.badge}
-                    </span>
-                  )}
+                  <span className="min-w-[24px] h-[22px] px-2 rounded-full bg-[#147D83]/15 dark:bg-[#7FF0E8]/15 text-[#147D83] dark:text-[#7FF0E8] text-[11px] font-extrabold flex items-center justify-center tabular-nums">
+                    {hub.tabs.length}
+                  </span>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-extrabold tracking-tight truncate">{tool.title}</div>
-                  <p className="mt-0.5 text-[11px] app-muted line-clamp-2 leading-snug">
-                    {tool.desc}
+                  <div className="text-sm sm:text-[15px] font-extrabold tracking-tight truncate">
+                    {isBangla ? hub.titleBn : hub.titleEn}
+                  </div>
+                  <p className="mt-1 text-[11px] app-muted line-clamp-2 leading-snug">
+                    {isBangla ? hub.descBn : hub.descEn}
                   </p>
                 </div>
               </button>
@@ -467,7 +732,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       </section>
 
       {/* Lower subtle Check Updates strip */}
-      <section className="mt-16 pt-2">
+      <section className="mt-12 pt-2">
         <button
           type="button"
           onClick={onCheckUpdates}

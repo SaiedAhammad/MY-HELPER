@@ -104,6 +104,9 @@ internal object OpenVpnProfileCompat {
                 dir == "connect-retry" -> {
                     kept.add("connect-retry 1 2$lineEnding")
                 }
+                dir == "redirect-gateway" && line.trim().equals("redirect-gateway", ignoreCase = true) -> {
+                    kept.add("redirect-gateway def1$lineEnding")
+                }
                 dir == TLS_CIPHER && suites.isNotEmpty() && !mergedIntoExisting -> {
                     mergedIntoExisting = true
                     val existing = line.trim().substringAfter(' ', "").trim()

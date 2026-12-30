@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -179,11 +180,13 @@ class MainActivity : AppCompatActivity() {
                     if (manualFeedback) {
                         Toast.makeText(this@MainActivity, R.string.update_checking, Toast.LENGTH_SHORT).show()
                     }
-                    val res = AppUpdateChecker.check(settings.githubRepo)
+                    val res = AppUpdateChecker.check(settings.githubRepo, settings.githubToken)
                     res.onSuccess { info ->
                         if (info.isUpdateAvailable) {
                             updateDialogInfo = info
                             AppUpdateChecker.postUpdateNotification(this@MainActivity, info)
+                        } else if (info.isPrivateRepoError && manualFeedback) {
+                            updateDialogInfo = info
                         } else if (manualFeedback) {
                             Toast.makeText(
                                 this@MainActivity,
@@ -207,10 +210,10 @@ class MainActivity : AppCompatActivity() {
             val lifecycleOwner = LocalLifecycleOwner.current
 
             // Startup auto-check immediately when opening the app
-            LaunchedEffect(Unit) {
-                delay(400L)
+            LaunchedEffect(settings.githubRepo, settings.githubToken) {
+                delay(300L)
                 lastAutoUpdateCheckMs = System.currentTimeMillis()
-                val res = AppUpdateChecker.check(settings.githubRepo)
+                val res = AppUpdateChecker.check(settings.githubRepo, settings.githubToken)
                 res.onSuccess { info ->
                     if (info.isUpdateAvailable) {
                         updateDialogInfo = info
@@ -220,14 +223,14 @@ class MainActivity : AppCompatActivity() {
             }
 
             // Also re-check when returning to the app (throttled to every 60s)
-            DisposableEffect(lifecycleOwner, settings.githubRepo) {
+            DisposableEffect(lifecycleOwner, settings.githubRepo, settings.githubToken) {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
                         val now = System.currentTimeMillis()
                         if (now - lastAutoUpdateCheckMs > 60_000L) {
                             lastAutoUpdateCheckMs = now
                             scope.launch {
-                                val res = AppUpdateChecker.check(settings.githubRepo)
+                                val res = AppUpdateChecker.check(settings.githubRepo, settings.githubToken)
                                 res.onSuccess { info ->
                                     if (info.isUpdateAvailable) {
                                         updateDialogInfo = info
@@ -312,6 +315,22 @@ class MainActivity : AppCompatActivity() {
             pinnedAppState.value?.let { pinned ->
                 launchedWebApp = pinned
                 pinnedAppState.value = null
+            }
+
+            // Hierarchical Back handling so pressing Back never dumps the user straight out of the app
+            BackHandler(enabled = drawerState.isOpen) {
+                scope.launch { drawerState.close() }
+            }
+            BackHandler(enabled = !drawerState.isOpen && launchedWebApp != null) {
+                launchedWebApp = null
+            }
+            BackHandler(enabled = !drawerState.isOpen && launchedWebApp == null && showCalculator) {
+                showCalculator = false
+            }
+            BackHandler(
+                enabled = !drawerState.isOpen && launchedWebApp == null && !showCalculator && currentRoute != HelperTab.Home.name
+            ) {
+                currentRoute = HelperTab.Home.name
             }
 
             MyHelperTheme(themeMode = settings.themeMode) {
@@ -559,16 +578,24 @@ class MainActivity : AppCompatActivity() {
                             title = {
                                 Column {
                                     Text(
-                                        text = stringResource(R.string.update_dialog_title),
+                                        text = if (info.isPrivateRepoError) {
+                                            "Private Repository"
+                                        } else {
+                                            stringResource(R.string.update_dialog_title)
+                                        },
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        text = stringResource(
-                                            R.string.update_current_vs_new,
-                                            BuildConfig.VERSION_NAME,
-                                            info.versionName
-                                        ),
+                                        text = if (info.isPrivateRepoError) {
+                                            "Current v${BuildConfig.VERSION_NAME} · ${info.repo}"
+                                        } else {
+                                            stringResource(
+                                                R.string.update_current_vs_new,
+                                                BuildConfig.VERSION_NAME,
+                                                info.versionName
+                                            )
+                                        },
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
@@ -577,38 +604,50 @@ class MainActivity : AppCompatActivity() {
                             },
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.update_release_notes),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(max = 220.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-                                            .padding(12.dp)
-                                            .verticalScroll(rememberScrollState())
-                                    ) {
+                                    if (info.isPrivateRepoError) {
                                         Text(
-                                            text = info.releaseNotes.ifBlank { stringResource(R.string.update_no_notes) },
-                                            fontSize = 12.sp,
+                                            text = if (settings.language == "bn") {
+                                                "আপনার GitHub রিপোজিটরিটি Private হওয়ায় অটো-আপডেট চেক ব্লক হয়েছে। অটো-আপডেট পপ-আপ পেতে রিপোটি Public করুন, অথবা নিচের বাটন দিয়ে GitHub Releases খুলুন।"
+                                            } else {
+                                                "Your GitHub repository is Private, so automatic update checks cannot read releases without a token. Make it Public or open Releases directly below."
+                                            },
+                                            fontSize = 13.sp,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
-                                    }
-                                    if (downloadingUpdateApk) {
-                                        LinearProgressIndicator(
-                                            progress = { (updateApkProgress / 100f).coerceIn(0f, 1f) },
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
+                                    } else {
                                         Text(
-                                            text = "${stringResource(R.string.status_downloading)} $updateApkProgress%",
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.primary
+                                            text = stringResource(R.string.update_release_notes),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(max = 220.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                                                .padding(12.dp)
+                                                .verticalScroll(rememberScrollState())
+                                        ) {
+                                            Text(
+                                                text = info.releaseNotes.ifBlank { stringResource(R.string.update_no_notes) },
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        if (downloadingUpdateApk) {
+                                            LinearProgressIndicator(
+                                                progress = { (updateApkProgress / 100f).coerceIn(0f, 1f) },
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            Text(
+                                                text = "${stringResource(R.string.status_downloading)} $updateApkProgress%",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
                                     }
                                 }
                             },
@@ -616,6 +655,13 @@ class MainActivity : AppCompatActivity() {
                                 Button(
                                     enabled = !downloadingUpdateApk,
                                     onClick = {
+                                        if (info.isPrivateRepoError) {
+                                            updateDialogInfo = null
+                                            runCatching {
+                                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.releaseHtmlUrl)))
+                                            }
+                                            return@Button
+                                        }
                                         downloadingUpdateApk = true
                                         updateApkProgress = 0
                                         scope.launch {
@@ -639,7 +685,10 @@ class MainActivity : AppCompatActivity() {
                                         }
                                     }
                                 ) {
-                                    Text(stringResource(R.string.install_update_btn))
+                                    Text(
+                                        if (info.isPrivateRepoError) "Open Releases"
+                                        else stringResource(R.string.install_update_btn)
+                                    )
                                 }
                             },
                             dismissButton = {

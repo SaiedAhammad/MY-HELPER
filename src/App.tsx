@@ -151,7 +151,16 @@ export default function App() {
     return 'home';
   });
   const setActiveTab = useCallback((tab: TabId) => {
-    setActiveTabState(tab);
+    setActiveTabState((prev) => {
+      if (tab !== prev && tab !== 'home') {
+        try {
+          window.history.pushState({ myhelperTab: tab }, '');
+        } catch {
+          // ignore
+        }
+      }
+      return tab;
+    });
     try {
       sessionStorage.setItem('myhelper_active_tab', tab);
     } catch {
@@ -213,6 +222,35 @@ export default function App() {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
+
+  // Step back through drawer/overlays/tabs on browser or mobile Back press
+  useEffect(() => {
+    const onPopState = () => {
+      if (menuOpen) {
+        setMenuOpen(false);
+        return;
+      }
+      if (updateModalInfo) {
+        setUpdateModalInfo(null);
+        return;
+      }
+      if (launchedApp) {
+        setLaunchedApp(null);
+        setLaunchedAi(null);
+        return;
+      }
+      if (activeTab !== 'home') {
+        setActiveTabState('home');
+        try {
+          sessionStorage.setItem('myhelper_active_tab', 'home');
+        } catch {
+          // ignore
+        }
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [activeTab, launchedApp, menuOpen, updateModalInfo]);
 
   // Boot Firestore connection check & Google Auth subscription
   useEffect(() => {

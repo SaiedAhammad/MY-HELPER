@@ -1,8 +1,10 @@
 package com.myhelper.app.feature.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,22 +23,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.TextSnippet
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -62,32 +75,166 @@ import com.myhelper.app.R
 import com.myhelper.app.core.data.WebAppEntity
 import com.myhelper.app.feature.myapps.MyAppsSection
 import com.myhelper.app.feature.tools.AnalyzeDocsToolContent
+import com.myhelper.app.feature.tools.AppLockToolContent
+import com.myhelper.app.feature.tools.DocumentScannerToolContent
+import com.myhelper.app.feature.tools.ExpenseTrackerToolContent
 import com.myhelper.app.feature.tools.ImageResizerToolContent
+import com.myhelper.app.feature.tools.InternetSpeedTestToolContent
 import com.myhelper.app.feature.tools.LiveTranslatorToolContent
 import com.myhelper.app.feature.tools.LockerToolContent
+import com.myhelper.app.feature.tools.MediaTrimmerToolContent
+import com.myhelper.app.feature.tools.OcrScannerToolContent
+import com.myhelper.app.feature.tools.PassportPhotoToolContent
+import com.myhelper.app.feature.tools.PasswordManagerToolContent
+import com.myhelper.app.feature.tools.PdfSplitExtractToolContent
 import com.myhelper.app.feature.tools.PdfToolsContent
 import com.myhelper.app.feature.tools.PictureTranslatorToolContent
 import com.myhelper.app.feature.tools.ProEnglishToolContent
+import com.myhelper.app.feature.tools.QrBarcodeToolContent
 import com.myhelper.app.feature.tools.ScreenTranslatorToolContent
 import com.myhelper.app.feature.tools.TextTranslatorToolContent
+import com.myhelper.app.feature.tools.VideoToAudioToolContent
 import com.myhelper.app.feature.tools.VoiceRecorderToolContent
 import com.myhelper.app.feature.tools.ZipToolContent
 import com.myhelper.app.ui.components.AnimatedRobotBadge
 
-private enum class HomeToolSubView {
-    MyApps,
+private enum class HubId {
+    Translator,
+    PdfDocs,
+    Media,
+    Security,
+    Finance,
+    Utilities
+}
+
+private enum class ToolId {
     TextTranslator,
     LiveTranslator,
     PictureTranslator,
-    ProEnglish,
     ScreenTranslator,
-    Locker,
-    VoiceRecorder,
-    ZipTools,
+    ProEnglish,
     PdfTools,
+    PdfSplit,
+    DocScanner,
+    OcrScanner,
+    AnalyzeDocs,
+    ZipTools,
     ImageResizer,
-    AnalyzeDocs
+    PassportPhoto,
+    VoiceRecorder,
+    VideoToAudio,
+    MediaTrimmer,
+    Locker,
+    PasswordManager,
+    AppLock,
+    ExpenseTracker,
+    Calculator,
+    QrBarcode,
+    SpeedTest,
+    MyApps
 }
+
+private data class ToolTabDef(
+    val id: ToolId,
+    val labelRes: Int,
+    val icon: ImageVector
+)
+
+private data class HubDef(
+    val id: HubId,
+    val titleRes: Int,
+    val descRes: Int,
+    val icon: ImageVector,
+    val gradStart: Color,
+    val gradEnd: Color,
+    val tabs: List<ToolTabDef>
+)
+
+private val TOOL_HUBS = listOf(
+    HubDef(
+        id = HubId.Translator,
+        titleRes = R.string.hub_translator_title,
+        descRes = R.string.hub_translator_desc,
+        icon = Icons.Rounded.Translate,
+        gradStart = Color(0xFF22D3EE),
+        gradEnd = Color(0xFF2563EB),
+        tabs = listOf(
+            ToolTabDef(ToolId.TextTranslator, R.string.tool_text_translator, Icons.Rounded.SwapHoriz),
+            ToolTabDef(ToolId.LiveTranslator, R.string.tool_live_translator, Icons.Rounded.Translate),
+            ToolTabDef(ToolId.PictureTranslator, R.string.tool_picture_translator, Icons.Rounded.Image),
+            ToolTabDef(ToolId.ScreenTranslator, R.string.tool_screen_translator, Icons.Rounded.Crop),
+            ToolTabDef(ToolId.ProEnglish, R.string.tool_pro_english, Icons.Rounded.AutoAwesome)
+        )
+    ),
+    HubDef(
+        id = HubId.PdfDocs,
+        titleRes = R.string.hub_pdf_docs_title,
+        descRes = R.string.hub_pdf_docs_desc,
+        icon = Icons.Rounded.PictureAsPdf,
+        gradStart = Color(0xFFFB7185),
+        gradEnd = Color(0xFFDC2626),
+        tabs = listOf(
+            ToolTabDef(ToolId.PdfTools, R.string.tool_pdf_tools, Icons.Rounded.PictureAsPdf),
+            ToolTabDef(ToolId.PdfSplit, R.string.tool_pdf_split, Icons.Rounded.Description),
+            ToolTabDef(ToolId.DocScanner, R.string.tool_doc_scanner, Icons.Rounded.DocumentScanner),
+            ToolTabDef(ToolId.OcrScanner, R.string.tool_ocr_scanner, Icons.Rounded.TextSnippet),
+            ToolTabDef(ToolId.AnalyzeDocs, R.string.tool_analyze_docs, Icons.Rounded.Description),
+            ToolTabDef(ToolId.ZipTools, R.string.tool_zip_tools, Icons.Rounded.FolderZip)
+        )
+    ),
+    HubDef(
+        id = HubId.Media,
+        titleRes = R.string.hub_media_title,
+        descRes = R.string.hub_media_desc,
+        icon = Icons.Rounded.PhotoSizeSelectLarge,
+        gradStart = Color(0xFFF472B6),
+        gradEnd = Color(0xFF9333EA),
+        tabs = listOf(
+            ToolTabDef(ToolId.ImageResizer, R.string.tool_image_resizer, Icons.Rounded.PhotoSizeSelectLarge),
+            ToolTabDef(ToolId.PassportPhoto, R.string.tool_passport_photo, Icons.Rounded.PhotoCamera),
+            ToolTabDef(ToolId.VoiceRecorder, R.string.tool_voice_recorder, Icons.Rounded.Mic),
+            ToolTabDef(ToolId.VideoToAudio, R.string.tool_video_to_audio, Icons.Rounded.AudioFile),
+            ToolTabDef(ToolId.MediaTrimmer, R.string.tool_media_trimmer, Icons.Rounded.ContentCut)
+        )
+    ),
+    HubDef(
+        id = HubId.Security,
+        titleRes = R.string.hub_security_title,
+        descRes = R.string.hub_security_desc,
+        icon = Icons.Rounded.Security,
+        gradStart = Color(0xFFF59E0B),
+        gradEnd = Color(0xFFB91C1C),
+        tabs = listOf(
+            ToolTabDef(ToolId.Locker, R.string.tool_locker, Icons.Rounded.Lock),
+            ToolTabDef(ToolId.PasswordManager, R.string.tool_password_manager, Icons.Rounded.Key),
+            ToolTabDef(ToolId.AppLock, R.string.tool_app_lock, Icons.Rounded.Security)
+        )
+    ),
+    HubDef(
+        id = HubId.Finance,
+        titleRes = R.string.hub_finance_title,
+        descRes = R.string.hub_finance_desc,
+        icon = Icons.Rounded.AccountBalanceWallet,
+        gradStart = Color(0xFFFFB347),
+        gradEnd = Color(0xFFEA580C),
+        tabs = listOf(
+            ToolTabDef(ToolId.ExpenseTracker, R.string.tool_expense_tracker, Icons.Rounded.AccountBalanceWallet),
+            ToolTabDef(ToolId.Calculator, R.string.tool_calculator, Icons.Rounded.Calculate)
+        )
+    ),
+    HubDef(
+        id = HubId.Utilities,
+        titleRes = R.string.hub_utilities_title,
+        descRes = R.string.hub_utilities_desc,
+        icon = Icons.Rounded.QrCode2,
+        gradStart = Color(0xFF5EEAD4),
+        gradEnd = Color(0xFF0F766E),
+        tabs = listOf(
+            ToolTabDef(ToolId.QrBarcode, R.string.tool_qr_barcode, Icons.Rounded.QrCode2),
+            ToolTabDef(ToolId.SpeedTest, R.string.tool_speed_test, Icons.Rounded.Speed)
+        )
+    )
+)
 
 @Composable
 fun HomeScreen(
@@ -101,24 +248,118 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenMenu: () -> Unit
 ) {
-    var subViewName by rememberSaveable { mutableStateOf<String?>(null) }
-    val subView = subViewName?.let { runCatching { HomeToolSubView.valueOf(it) }.getOrNull() }
+    val isBn = stringResource(R.string.nav_home) == "হোম"
+    var showMyApps by rememberSaveable { mutableStateOf(false) }
+    var activeHubName by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeToolName by rememberSaveable { mutableStateOf<String?>(null) }
 
-    if (subView != null) {
-        val titleRes = when (subView) {
-            HomeToolSubView.MyApps -> R.string.nav_my_apps
-            HomeToolSubView.TextTranslator -> R.string.tool_text_translator
-            HomeToolSubView.LiveTranslator -> R.string.tool_live_translator
-            HomeToolSubView.PictureTranslator -> R.string.tool_picture_translator
-            HomeToolSubView.ProEnglish -> R.string.tool_pro_english
-            HomeToolSubView.ScreenTranslator -> R.string.tool_screen_translator
-            HomeToolSubView.Locker -> R.string.tool_locker
-            HomeToolSubView.VoiceRecorder -> R.string.tool_voice_recorder
-            HomeToolSubView.ZipTools -> R.string.tool_zip_tools
-            HomeToolSubView.PdfTools -> R.string.tool_pdf_tools
-            HomeToolSubView.ImageResizer -> R.string.tool_image_resizer
-            HomeToolSubView.AnalyzeDocs -> R.string.tool_analyze_docs
+    val activeHub = activeHubName?.let { name ->
+        TOOL_HUBS.firstOrNull { it.id.name == name }
+    }
+
+    // Intercept system Back while inside My Apps or any Hub so it returns to Home
+    BackHandler(enabled = showMyApps) {
+        showMyApps = false
+    }
+    BackHandler(enabled = !showMyApps && activeHub != null) {
+        activeHubName = null
+        activeToolName = null
+    }
+
+    if (showMyApps) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(top = 14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                            .clickable { showMyApps = false },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.back_label),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.nav_my_apps),
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.tool_my_apps_desc),
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenMenu),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.Menu,
+                        contentDescription = stringResource(R.string.menu_title),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 148.dp)
+            ) {
+                MyAppsSection(
+                    apps = webApps,
+                    onAddOrUpdate = onAddOrUpdateApp,
+                    onDelete = onDeleteApp,
+                    onLaunch = onLaunchWebApp
+                )
+            }
         }
+        return
+    }
+
+    if (activeHub != null) {
+        val currentTool = activeToolName
+            ?.let { t -> activeHub.tabs.firstOrNull { it.id.name == t }?.id }
+            ?: activeHub.tabs.first().id
 
         Column(
             modifier = Modifier
@@ -142,7 +383,10 @@ fun HomeScreen(
                             .clip(RoundedCornerShape(14.dp))
                             .background(MaterialTheme.colorScheme.surface)
                             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-                            .clickable { subViewName = null },
+                            .clickable {
+                                activeHubName = null
+                                activeToolName = null
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -153,14 +397,23 @@ fun HomeScreen(
                         )
                     }
                     Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = stringResource(titleRes),
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(activeHub.titleRes),
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(activeHub.descRes),
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 Box(
@@ -181,10 +434,108 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
 
-            when (subView) {
-                HomeToolSubView.MyApps -> {
+            // Horizontal scrollable grouped tabs inside this Hub
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                activeHub.tabs.forEach { tab ->
+                    val selected = tab.id == currentTool
+                    val shape = RoundedCornerShape(14.dp)
+                    Row(
+                        modifier = Modifier
+                            .clip(shape)
+                            .then(
+                                if (selected) {
+                                    Modifier.background(
+                                        Brush.linearGradient(listOf(activeHub.gradStart, activeHub.gradEnd))
+                                    )
+                                } else {
+                                    Modifier
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                                }
+                            )
+                            .clickable {
+                                if (tab.id == ToolId.Calculator) {
+                                    onOpenCalculator()
+                                } else {
+                                    activeToolName = tab.id.name
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = null,
+                            tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = stringResource(tab.labelRes),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            when (currentTool) {
+                ToolId.TextTranslator -> TextTranslatorToolContent()
+                ToolId.LiveTranslator -> LiveTranslatorToolContent()
+                ToolId.PictureTranslator -> PictureTranslatorToolContent()
+                ToolId.ScreenTranslator -> ScreenTranslatorToolContent()
+                ToolId.ProEnglish -> ProEnglishToolContent()
+                ToolId.PdfTools -> PdfToolsContent()
+                ToolId.PdfSplit -> PdfSplitExtractToolContent()
+                ToolId.DocScanner -> DocumentScannerToolContent()
+                ToolId.OcrScanner -> OcrScannerToolContent()
+                ToolId.AnalyzeDocs -> AnalyzeDocsToolContent()
+                ToolId.ZipTools -> ZipToolContent()
+                ToolId.ImageResizer -> ImageResizerToolContent()
+                ToolId.PassportPhoto -> PassportPhotoToolContent()
+                ToolId.VoiceRecorder -> VoiceRecorderToolContent()
+                ToolId.VideoToAudio -> VideoToAudioToolContent()
+                ToolId.MediaTrimmer -> MediaTrimmerToolContent()
+                ToolId.Locker -> LockerToolContent()
+                ToolId.PasswordManager -> PasswordManagerToolContent()
+                ToolId.AppLock -> AppLockToolContent()
+                ToolId.ExpenseTracker -> ExpenseTrackerToolContent()
+                ToolId.Calculator -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Calculate,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(40.dp)
+                        )
+                        Button(onClick = onOpenCalculator) {
+                            Text(if (isBn) "ক্যালকুলেটর খুলুন" else "Open Calculator")
+                        }
+                    }
+                }
+                ToolId.QrBarcode -> QrBarcodeToolContent()
+                ToolId.SpeedTest -> InternetSpeedTestToolContent()
+                ToolId.MyApps -> {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -199,17 +550,6 @@ fun HomeScreen(
                         )
                     }
                 }
-                HomeToolSubView.TextTranslator -> TextTranslatorToolContent()
-                HomeToolSubView.LiveTranslator -> LiveTranslatorToolContent()
-                HomeToolSubView.PictureTranslator -> PictureTranslatorToolContent()
-                HomeToolSubView.ProEnglish -> ProEnglishToolContent()
-                HomeToolSubView.ScreenTranslator -> ScreenTranslatorToolContent()
-                HomeToolSubView.Locker -> LockerToolContent()
-                HomeToolSubView.VoiceRecorder -> VoiceRecorderToolContent()
-                HomeToolSubView.ZipTools -> ZipToolContent()
-                HomeToolSubView.PdfTools -> PdfToolsContent()
-                HomeToolSubView.ImageResizer -> ImageResizerToolContent()
-                HomeToolSubView.AnalyzeDocs -> AnalyzeDocsToolContent()
             }
         }
         return
@@ -295,188 +635,161 @@ fun HomeScreen(
             }
         }
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(22.dp))
 
-        // Compact Tools Hub (NO bottom-bar items & NO Settings card!)
-        Text(
-            text = stringResource(R.string.all_tools_heading),
-            fontSize = 16.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-        Spacer(Modifier.height(12.dp))
-
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Standalone My Apps card (kept outside all tool hubs)
+        val myAppsIconShape = RoundedCornerShape(16.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(22.dp))
+                .clickable {
+                    activeHubName = null
+                    activeToolName = null
+                    showMyApps = true
+                }
+                .padding(15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
             ) {
-                CompactToolCard(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(R.string.tool_calculator),
-                    subtitle = stringResource(R.string.tool_calculator_desc),
-                    icon = Icons.Rounded.Calculate,
-                    gradStart = Color(0xFFFFB347),
-                    gradEnd = Color(0xFFFF6B00),
-                    badge = null,
-                    onClick = onOpenCalculator
-                )
-                CompactToolCard(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(R.string.tool_text_translator),
-                    subtitle = stringResource(R.string.tool_text_translator_desc),
-                    icon = Icons.Rounded.SwapHoriz,
-                    gradStart = Color(0xFF22D3EE),
-                    gradEnd = Color(0xFF2563EB),
-                    badge = null,
-                    onClick = { subViewName = HomeToolSubView.TextTranslator.name }
-                )
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .shadow(
+                            elevation = 10.dp,
+                            shape = myAppsIconShape,
+                            ambientColor = Color(0xFF0F766E).copy(alpha = 0.55f),
+                            spotColor = Color(0xFF0F766E).copy(alpha = 0.65f)
+                        )
+                        .clip(myAppsIconShape)
+                        .background(Brush.linearGradient(listOf(Color(0xFF2DD4BF), Color(0xFF0F766E))))
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.55f),
+                                    Color.White.copy(alpha = 0.12f)
+                                )
+                            ),
+                            shape = myAppsIconShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(24.dp)
+                            .clip(RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.44f),
+                                        Color.White.copy(alpha = 0.10f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Apps,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.nav_my_apps),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(R.string.tool_my_apps_desc),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CompactToolCard(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(R.string.tool_live_translator),
-                    subtitle = stringResource(R.string.tool_live_translator_card_desc),
-                    icon = Icons.Rounded.Translate,
-                    gradStart = Color(0xFF2DD4BF),
-                    gradEnd = Color(0xFF0E7490),
-                    badge = null,
-                    onClick = { subViewName = HomeToolSubView.LiveTranslator.name }
-                )
-                CompactToolCard(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(R.string.tool_picture_translator),
-                    subtitle = stringResource(R.string.tool_picture_translator_desc),
-                    icon = Icons.Rounded.Image,
-                    gradStart = Color(0xFF38BDF8),
-                    gradEnd = Color(0xFF4F46E5),
-                    badge = null,
-                    onClick = { subViewName = HomeToolSubView.PictureTranslator.name }
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CompactToolCard(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(R.string.tool_screen_translator),
-                    subtitle = stringResource(R.string.tool_screen_translator_desc),
-                    icon = Icons.Rounded.Crop,
-                    gradStart = Color(0xFFA78BFA),
-                    gradEnd = Color(0xFF6D28D9),
-                    badge = null,
-                    onClick = { subViewName = HomeToolSubView.ScreenTranslator.name }
-                )
-                CompactToolCard(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(R.string.tool_pdf_tools),
-                    subtitle = stringResource(R.string.tool_pdf_tools_desc),
-                    icon = Icons.Rounded.PictureAsPdf,
-                    gradStart = Color(0xFFFB7185),
-                    gradEnd = Color(0xFFDC2626),
-                    badge = null,
-                    onClick = { subViewName = HomeToolSubView.PdfTools.name }
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CompactToolCard(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(R.string.tool_image_resizer),
-                    subtitle = stringResource(R.string.tool_image_resizer_desc),
-                    icon = Icons.Rounded.PhotoSizeSelectLarge,
-                    gradStart = Color(0xFFF472B6),
-                    gradEnd = Color(0xFF9333EA),
-                    badge = null,
-                    onClick = { subViewName = HomeToolSubView.ImageResizer.name }
-                )
-                CompactToolCard(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(R.string.tool_pro_english),
-                    subtitle = stringResource(R.string.tool_pro_english_desc),
-                    icon = Icons.Rounded.AutoAwesome,
-                    gradStart = Color(0xFF34D399),
-                    gradEnd = Color(0xFF059669),
-                    badge = null,
-                    onClick = { subViewName = HomeToolSubView.ProEnglish.name }
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CompactToolCard(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(R.string.tool_analyze_docs),
-                    subtitle = stringResource(R.string.tool_analyze_docs_desc),
-                    icon = Icons.Rounded.Description,
-                    gradStart = Color(0xFF818CF8),
-                    gradEnd = Color(0xFF4338CA),
-                    badge = null,
-                    onClick = { subViewName = HomeToolSubView.AnalyzeDocs.name }
-                )
-                CompactToolCard(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(R.string.nav_my_apps),
-                    subtitle = stringResource(R.string.tool_my_apps_desc),
-                    icon = Icons.Rounded.Apps,
-                    gradStart = Color(0xFF5EEAD4),
-                    gradEnd = Color(0xFF0F766E),
-                    badge = if (webApps.isNotEmpty()) webApps.size.toString() else null,
-                    onClick = { subViewName = HomeToolSubView.MyApps.name }
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CompactToolCard(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(R.string.tool_locker),
-                    subtitle = stringResource(R.string.tool_locker_desc),
-                    icon = Icons.Rounded.Lock,
-                    gradStart = Color(0xFFF59E0B),
-                    gradEnd = Color(0xFFB91C1C),
-                    badge = null,
-                    onClick = { subViewName = HomeToolSubView.Locker.name }
-                )
-                CompactToolCard(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(R.string.tool_voice_recorder),
-                    subtitle = stringResource(R.string.tool_voice_recorder_desc),
-                    icon = Icons.Rounded.Mic,
-                    gradStart = Color(0xFFFB7185),
-                    gradEnd = Color(0xFFE11D48),
-                    badge = null,
-                    onClick = { subViewName = HomeToolSubView.VoiceRecorder.name }
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CompactToolCard(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(R.string.tool_zip_tools),
-                    subtitle = stringResource(R.string.tool_zip_tools_desc),
-                    icon = Icons.Rounded.FolderZip,
-                    gradStart = Color(0xFFA78BFA),
-                    gradEnd = Color(0xFF4F46E5),
-                    badge = null,
-                    onClick = { subViewName = HomeToolSubView.ZipTools.name }
-                )
-                Spacer(modifier = Modifier.weight(1f))
+            if (webApps.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = webApps.size.toString(),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         }
 
-        // Subtle Check Updates strip placed lower down
-        Spacer(Modifier.height(48.dp))
+        Spacer(Modifier.height(20.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.all_tools_heading),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+                text = if (isBn) "৬টি ক্যাটাগরি · ২৩টি টুল" else "6 Hubs · 23 Tools",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TOOL_HUBS.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    pair.forEach { hub ->
+                        HubCard(
+                            modifier = Modifier.weight(1f),
+                            title = stringResource(hub.titleRes),
+                            subtitle = stringResource(hub.descRes),
+                            icon = hub.icon,
+                            gradStart = hub.gradStart,
+                            gradEnd = hub.gradEnd,
+                            count = hub.tabs.size,
+                            onClick = {
+                                activeHubName = hub.id.name
+                                activeToolName = hub.tabs.first().id.name
+                            }
+                        )
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+
+        Spacer(Modifier.height(36.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -536,14 +849,14 @@ fun HomeScreen(
 }
 
 @Composable
-private fun CompactToolCard(
+private fun HubCard(
     modifier: Modifier = Modifier,
     title: String,
     subtitle: String,
     icon: ImageVector,
     gradStart: Color,
     gradEnd: Color,
-    badge: String?,
+    count: Int,
     onClick: () -> Unit
 ) {
     val iconShape = RoundedCornerShape(16.dp)
@@ -561,7 +874,6 @@ private fun CompactToolCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Glossy multi-stop gradient squircle with top glass specular highlight & glow
             Box(
                 modifier = Modifier
                     .size(48.dp)
@@ -608,21 +920,19 @@ private fun CompactToolCard(
                     modifier = Modifier.size(24.dp)
                 )
             }
-            if (!badge.isNullOrBlank()) {
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = badge,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = count.toString(),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

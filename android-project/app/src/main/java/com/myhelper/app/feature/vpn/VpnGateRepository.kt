@@ -59,7 +59,8 @@ object VpnGateRepository {
     )
 
     private const val KEYSTORE_ALIAS = "myhelper_vpn_profiles_key"
-    private const val CACHE_FILE = "vpn_servers_cache.enc"
+    private const val LEGACY_CACHE_FILE = "vpn_servers_cache.enc"
+    private const val CACHE_FILE = "vpn_servers_cache_v2.enc"
     private const val IMPORTED_FILE = "vpn_imported_profiles.enc"
     private const val MAX_SERVERS = 65
     private const val MAX_PROBE_CANDIDATES = 110
@@ -103,8 +104,16 @@ object VpnGateRepository {
         .followRedirects(true)
         .build()
 
+    suspend fun clearCacheAndFetchFresh(context: Context): Result<List<VpnServer>> = withContext(Dispatchers.IO) {
+        runCatching { File(context.filesDir, LEGACY_CACHE_FILE).delete() }
+        runCatching { File(context.filesDir, CACHE_FILE).delete() }
+        fetchLiveServers(context)
+    }
+
     suspend fun fetchLiveServers(context: Context): Result<List<VpnServer>> = withContext(Dispatchers.IO) {
         runCatching {
+            // Always wipe legacy broken cache file from older builds
+            runCatching { File(context.filesDir, LEGACY_CACHE_FILE).delete() }
             val (vpnBookServers, vpnGateServers) = coroutineScope {
                 val vbDeferred = async(Dispatchers.IO) {
                     runCatching { fetchVpnBookServers() }.getOrDefault(emptyList())
@@ -200,12 +209,16 @@ object VpnGateRepository {
                     val tcpInfo = OpenVpnProfileCompat.extractEndpointInfo(tcp443Ovpn)
                     val tcp443Rtt = probeTcpPort(tcpInfo.host, 443, TCP_PROBE_TIMEOUT_MS)
 
-                    profiles.map { (modeLabel, ovpnText) ->
+                    profiles.mapNotNull { (modeLabel, ovpnText) ->
                         val info = OpenVpnProfileCompat.extractEndpointInfo(ovpnText)
                         val rtt = when (modeLabel) {
                             "TCP 443" -> tcp443Rtt
-                            "TCP 80" -> probeTcpPort(info.host, 80, 1200) ?: tcp443Rtt
+                            "TCP 80" -> probeTcpPort(info.host, 80, 1400)
                             else -> tcp443Rtt
+                        }
+                        // Drop dead ports like pl140:80 / pl134:80 so every listed server is genuinely reachable
+                        if (modeLabel.startsWith("TCP") && rtt == null) {
+                            return@mapNotNull null
                         }
                         VpnServer(
                             id = "vb_${bundle.slug}_${info.protocol.lowercase()}${info.port}",
@@ -237,8 +250,12 @@ object VpnGateRepository {
         )
     }
 
-    fun loadCachedServers(context: Context): List<VpnServer> =
-        loadEncryptedServers(context, CACHE_FILE)
+    fun loadCachedServers(context: Context): List<VpnServer> {
+        // Delete legacy cache if present so old dead server lists never linger
+        val legacy = File(context.filesDir, LEGACY_CACHE_FILE)
+        if (legacy.exists()) runCatching { legacy.delete() }
+        return loadEncryptedServers(context, CACHE_FILE)
+    }
 
     fun loadImportedProfiles(context: Context): List<VpnServer> =
         loadEncryptedServers(context, IMPORTED_FILE)

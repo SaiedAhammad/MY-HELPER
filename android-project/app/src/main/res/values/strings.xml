@@ -283,4 +283,27 @@
     <string name="tool_voice_recorder_desc">Clear audio record, pause &amp; playback</string>
     <string name="tool_zip_tools">ZIP &amp; Unzip</string>
     <string name="tool_zip_tools_desc">Extract password ZIPs &amp; create archives</string>
+    <string name="hub_translator_title">Translator Suite</string>
+    <string name="hub_translator_desc">Text, live voice, picture OCR, screen snip &amp; Pro English</string>
+    <string name="hub_pdf_docs_title">PDF &amp; Docs</string>
+    <string name="hub_pdf_docs_desc">PDF maker, split, scanner, OCR, docs &amp; ZIP</string>
+    <string name="hub_media_title">Photo &amp; Media</string>
+    <string name="hub_media_desc">Resize, passport photo, recorder, audio &amp; trim</string>
+    <string name="hub_security_title">Security &amp; Vault</string>
+    <string name="hub_security_desc">Private locker, password vault &amp; app lock</string>
+    <string name="hub_finance_title">Calc &amp; Finance</string>
+    <string name="hub_finance_desc">Scientific calculator &amp; budget tracker</string>
+    <string name="hub_utilities_title">Smart Utilities</string>
+    <string name="hub_utilities_desc">QR/barcode scanner &amp; internet speed test</string>
+    <string name="tool_doc_scanner">Doc Scanner</string>
+    <string name="tool_pdf_split">Split / PDF→Img</string>
+    <string name="tool_ocr_scanner">OCR Text</string>
+    <string name="tool_passport_photo">Passport &amp; BG</string>
+    <string name="tool_video_to_audio">Video → Audio</string>
+    <string name="tool_media_trimmer">Audio/Video Trim</string>
+    <string name="tool_password_manager">Passwords</string>
+    <string name="tool_app_lock">App Lock</string>
+    <string name="tool_expense_tracker">Budget Tracker</string>
+    <string name="tool_qr_barcode">QR &amp; Barcode</string>
+    <string name="tool_speed_test">Speed Test</string>
 </resources>

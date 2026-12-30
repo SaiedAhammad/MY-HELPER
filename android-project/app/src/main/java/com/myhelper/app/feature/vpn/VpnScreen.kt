@@ -221,7 +221,7 @@ fun VpnScreen(
         loadingServers = true
         serverError = null
         scope.launch {
-            val result = VpnGateRepository.fetchLiveServers(context)
+            val result = VpnGateRepository.clearCacheAndFetchFresh(context)
             loadingServers = false
             result.onSuccess { list ->
                 liveServers = list
