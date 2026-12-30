@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicLong
 class MyHelperVpnService : VpnService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val attemptSeq = AtomicLong(0L)
+    private val eventTrail = java.util.Collections.synchronizedList(mutableListOf<String>())
 
     @Volatile
     private var activeAttemptId: Long = 0L
@@ -146,6 +147,7 @@ class MyHelperVpnService : VpnService() {
         stopEngineOnly()
         hasConnectedInAttempt = false
         lastErrorReason = null
+        eventTrail.clear()
         vpnPrefs.syncTunnelPolicy()
 
         if (!OpenVpn3Native.ensureLoaded()) {
@@ -401,7 +403,7 @@ class MyHelperVpnService : VpnService() {
                 activeCountryCode = countryCode,
                 activeIp = ip,
                 activeProtocol = protocol,
-                errorMessage = message
+                errorMessage = message + " [v" + com.myhelper.app.BuildConfig.VERSION_NAME + ": " + eventTrail.toList().joinToString(" > ") + "]"
             )
         )
         stopEngineOnly()

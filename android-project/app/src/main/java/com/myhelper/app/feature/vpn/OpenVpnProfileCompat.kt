@@ -9,12 +9,6 @@ internal data class OvpnEndpointInfo(
 internal object OpenVpnProfileCompat {
     private const val TLS_CIPHERSUITES = "tls-ciphersuites"
     private const val TLS_CIPHER = "tls-cipher"
-    private const val DATA_CIPHERS = "data-ciphers"
-    private const val DATA_CIPHERS_FALLBACK = "data-ciphers-fallback"
-    private const val SERVER_POLL_TIMEOUT = "server-poll-timeout"
-    private const val CONNECT_RETRY_MAX = "connect-retry-max"
-    private const val DEFAULT_DATA_CIPHERS =
-        "AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:AES-128-CBC:AES-256-CBC:BF-CBC"
 
     private val TLS_1_3_SUITE_NAMES = mapOf(
         "TLS_AES_256_GCM_SHA384" to "TLS1-3-AES-256-GCM-SHA384",
@@ -68,27 +62,19 @@ internal object OpenVpnProfileCompat {
         val lines = profile.split("\n")
         val directives = topLevelDirectives(lines)
         val suites = LinkedHashSet<String>()
-        var hasDataCiphers = false
-        var hasDataCiphersFallback = false
-        var hasServerPollTimeout = false
-        var hasConnectRetryMax = false
         var legacyCipher: String? = null
 
         lines.forEachIndexed { index, line ->
             val dir = directives[index]
             when (dir) {
                 TLS_CIPHERSUITES -> suites.addAll(parseSuites(line.trim().substringAfter(' ', "")))
-                DATA_CIPHERS -> hasDataCiphers = true
-                DATA_CIPHERS_FALLBACK -> hasDataCiphersFallback = true
-                SERVER_POLL_TIMEOUT -> hasServerPollTimeout = true
-                CONNECT_RETRY_MAX -> hasConnectRetryMax = true
                 "cipher" -> legacyCipher = line.trim().substringAfter(' ', "").trim().takeIf { it.isNotEmpty() }
             }
         }
 
         val lineEnding = if (profile.contains("\r\n")) "\r" else ""
         var mergedIntoExisting = false
-        val kept = ArrayList<String>(lines.size + 6)
+        val kept = ArrayList<String>(lines.size + 4)
 
         lines.forEachIndexed { index, line ->
             val dir = directives[index]
@@ -97,12 +83,6 @@ internal object OpenVpnProfileCompat {
                 dir in DESKTOP_ONLY_DIRECTIVES -> Unit
                 dir == "dev" && line.trim().lowercase().startsWith("dev tun") -> {
                     kept.add("dev tun$lineEnding")
-                }
-                dir == "resolv-retry" && line.trim().lowercase().endsWith("infinite") -> {
-                    kept.add("resolv-retry 1$lineEnding")
-                }
-                dir == "connect-retry" -> {
-                    kept.add("connect-retry 1 2$lineEnding")
                 }
                 dir == "redirect-gateway" && line.trim().equals("redirect-gateway", ignoreCase = true) -> {
                     kept.add("redirect-gateway def1$lineEnding")
@@ -122,23 +102,6 @@ internal object OpenVpnProfileCompat {
 
         if (suites.isNotEmpty() && !mergedIntoExisting) {
             kept.add("$TLS_CIPHER ${suites.joinToString(":")}$lineEnding")
-        }
-        if (!hasDataCiphers) {
-            val combined = if (legacyCipher != null && !DEFAULT_DATA_CIPHERS.contains(legacyCipher!!, ignoreCase = true)) {
-                "$legacyCipher:$DEFAULT_DATA_CIPHERS"
-            } else {
-                DEFAULT_DATA_CIPHERS
-            }
-            kept.add("$DATA_CIPHERS $combined$lineEnding")
-        }
-        if (!hasDataCiphersFallback) {
-            kept.add("$DATA_CIPHERS_FALLBACK ${legacyCipher ?: "AES-128-CBC"}$lineEnding")
-        }
-        if (!hasServerPollTimeout) {
-            kept.add("$SERVER_POLL_TIMEOUT 15$lineEnding")
-        }
-        if (!hasConnectRetryMax) {
-            kept.add("$CONNECT_RETRY_MAX 1$lineEnding")
         }
 
         return kept.joinToString("\n")
