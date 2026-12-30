@@ -291,8 +291,8 @@
     <string name="hub_media_desc">রিসাইজ, পাসপোর্ট ফটো, রেকর্ডার, অডিও ও ট্রিম</string>
     <string name="hub_security_title">নিরাপত্তা ও লকার</string>
     <string name="hub_security_desc">লকার, পাসওয়ার্ড ম্যানেজার ও অ্যাপ লক</string>
-    <string name="hub_finance_title">ক্যালকুলেটর ও হিসাব</string>
-    <string name="hub_finance_desc">ক্যালকুলেটর ও দৈনিক আয়-ব্যয় ট্র্যাকার</string>
+    <string name="hub_finance_title">বাজেট ট্র্যাকার</string>
+    <string name="hub_finance_desc">দৈনিক আয়-ব্যয় ও মাসিক বাজেট ট্র্যাকার</string>
     <string name="hub_utilities_title">স্মার্ট টুলস</string>
     <string name="hub_utilities_desc">QR/বারকোড স্ক্যানার ও স্পিড টেস্ট</string>
     <string name="tool_doc_scanner">ডক স্ক্যানার</string>

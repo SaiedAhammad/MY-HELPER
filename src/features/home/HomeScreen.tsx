@@ -183,17 +183,16 @@ const HUBS: HubDef[] = [
   },
   {
     id: 'finance',
-    titleEn: 'Calc & Finance',
-    titleBn: 'ক্যালকুলেটর ও হিসাব',
-    descEn: 'Scientific calculator, currency & budget tracker',
-    descBn: 'ক্যালকুলেটর ও দৈনিক আয়-ব্যয় ট্র্যাকার',
+    titleEn: 'Budget Tracker',
+    titleBn: 'বাজেট ট্র্যাকার',
+    descEn: 'Income, expense & monthly budget planner',
+    descBn: 'দৈনিক আয়-ব্যয় ও মাসিক বাজেট ট্র্যাকার',
     icon: Wallet,
     gradStart: '#FFB347',
     gradEnd: '#EA580C',
     glow: 'rgba(234, 88, 12, 0.44)',
     tabs: [
       { id: 'expense', labelEn: 'Budget Tracker', labelBn: 'আয়-ব্যয়', icon: Wallet },
-      { id: 'calculator', labelEn: 'Calculator', labelBn: 'ক্যালকুলেটর', icon: Calculator },
     ],
   },
   {
@@ -634,44 +633,77 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       </header>
 
-      {/* Standalone My Apps card (kept outside all tool hubs) */}
-      <section className="mt-7">
+      {/* Top Quick Access Cards: My Apps & Calculator (50/50 split) */}
+      <section className="mt-7 grid grid-cols-2 gap-3">
+        {/* My Apps Card */}
         <button
           type="button"
           onClick={openMyApps}
-          className="group w-full text-left rounded-3xl app-card border p-4 soft-3d-card flex items-center justify-between gap-3 cursor-pointer helper-press hover:border-[#147D83]/60 dark:hover:border-[#7FF0E8]/60"
+          className="group text-left rounded-3xl app-card border p-3.5 sm:p-4 soft-3d-card flex items-center gap-3 cursor-pointer helper-press hover:border-[#147D83]/60 dark:hover:border-[#7FF0E8]/60"
         >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div
-              className="relative w-12 h-12 rounded-[16px] flex items-center justify-center text-white shrink-0 overflow-hidden ring-1 ring-inset ring-white/35 transition-transform duration-200 group-hover:scale-105"
-              style={{
-                background: 'linear-gradient(145deg, #2DD4BF 0%, #0F766E 100%)',
-                boxShadow: '0 10px 22px -6px rgba(15, 118, 110, 0.44), inset 0 1px 1px rgba(255,255,255,0.55)',
-              }}
-            >
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 h-1/2 rounded-b-[40%] bg-gradient-to-b from-white/45 via-white/15 to-transparent"
-              />
-              <LayoutGrid
-                className="relative w-[24px] h-[24px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]"
-                strokeWidth={2.2}
-              />
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm sm:text-[15px] font-extrabold tracking-tight truncate">
-                {strings.myAppsTitle}
-              </div>
-              <p className="mt-0.5 text-[11px] app-muted truncate">
-                {strings.toolMyAppsDesc}
-              </p>
-            </div>
+          <div
+            className="relative w-11 h-11 sm:w-12 sm:h-12 rounded-[16px] flex items-center justify-center text-white shrink-0 overflow-hidden ring-1 ring-inset ring-white/35 transition-transform duration-200 group-hover:scale-105"
+            style={{
+              background: 'linear-gradient(145deg, #2DD4BF 0%, #0F766E 100%)',
+              boxShadow: '0 8px 18px -4px rgba(15, 118, 110, 0.44), inset 0 1px 1px rgba(255,255,255,0.55)',
+            }}
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 rounded-b-[40%] bg-gradient-to-b from-white/45 via-white/15 to-transparent"
+            />
+            <LayoutGrid
+              className="relative w-[22px] h-[22px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]"
+              strokeWidth={2.2}
+            />
           </div>
-          {webApps.length > 0 && (
-            <span className="min-w-[26px] h-[24px] px-2 rounded-full bg-[#147D83]/15 dark:bg-[#7FF0E8]/15 text-[#147D83] dark:text-[#7FF0E8] text-xs font-extrabold flex items-center justify-center tabular-nums shrink-0">
-              {webApps.length}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm sm:text-[15px] font-extrabold tracking-tight truncate">
+                {strings.myAppsTitle}
+              </span>
+              {webApps.length > 0 && (
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#147D83]/15 dark:bg-[#7FF0E8]/15 text-[#147D83] dark:text-[#7FF0E8] text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+                  {webApps.length}
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 text-[11px] app-muted truncate">
+              {isBangla ? 'পছন্দের শর্টকাট' : 'Web & Apps'}
+            </p>
+          </div>
+        </button>
+
+        {/* Quick Calculator Card */}
+        <button
+          type="button"
+          onClick={() => setShowCalcOverlay(true)}
+          className="group text-left rounded-3xl app-card border p-3.5 sm:p-4 soft-3d-card flex items-center gap-3 cursor-pointer helper-press hover:border-[#EA580C]/60 dark:hover:border-[#FFB347]/60"
+        >
+          <div
+            className="relative w-11 h-11 sm:w-12 sm:h-12 rounded-[16px] flex items-center justify-center text-white shrink-0 overflow-hidden ring-1 ring-inset ring-white/35 transition-transform duration-200 group-hover:scale-105"
+            style={{
+              background: 'linear-gradient(145deg, #FFB347 0%, #EA580C 100%)',
+              boxShadow: '0 8px 18px -4px rgba(234, 88, 12, 0.44), inset 0 1px 1px rgba(255,255,255,0.55)',
+            }}
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 rounded-b-[40%] bg-gradient-to-b from-white/45 via-white/15 to-transparent"
+            />
+            <Calculator
+              className="relative w-[22px] h-[22px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]"
+              strokeWidth={2.2}
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <span className="text-sm sm:text-[15px] font-extrabold tracking-tight truncate block">
+              {isBangla ? 'ক্যালকুলেটর' : 'Calculator'}
             </span>
-          )}
+            <p className="mt-0.5 text-[11px] app-muted truncate">
+              {isBangla ? 'দ্রুত হিসাব করুন' : 'Quick Calc'}
+            </p>
+          </div>
         </button>
       </section>
 

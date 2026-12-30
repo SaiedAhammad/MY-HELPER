@@ -291,8 +291,8 @@
     <string name="hub_media_desc">Resize, passport photo, recorder, audio &amp; trim</string>
     <string name="hub_security_title">Security &amp; Vault</string>
     <string name="hub_security_desc">Private locker, password vault &amp; app lock</string>
-    <string name="hub_finance_title">Calc &amp; Finance</string>
-    <string name="hub_finance_desc">Scientific calculator &amp; budget tracker</string>
+    <string name="hub_finance_title">Budget Tracker</string>
+    <string name="hub_finance_desc">Income, expenses &amp; monthly budget planner</string>
     <string name="hub_utilities_title">Smart Utilities</string>
     <string name="hub_utilities_desc">QR/barcode scanner &amp; internet speed test</string>
     <string name="tool_doc_scanner">Doc Scanner</string>

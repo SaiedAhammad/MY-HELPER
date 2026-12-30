@@ -218,8 +218,7 @@ private val TOOL_HUBS = listOf(
         gradStart = Color(0xFFFFB347),
         gradEnd = Color(0xFFEA580C),
         tabs = listOf(
-            ToolTabDef(ToolId.ExpenseTracker, R.string.tool_expense_tracker, Icons.Rounded.AccountBalanceWallet),
-            ToolTabDef(ToolId.Calculator, R.string.tool_calculator, Icons.Rounded.Calculate)
+            ToolTabDef(ToolId.ExpenseTracker, R.string.tool_expense_tracker, Icons.Rounded.AccountBalanceWallet)
         )
     ),
     HubDef(
@@ -637,32 +636,32 @@ fun HomeScreen(
 
         Spacer(Modifier.height(22.dp))
 
-        // Standalone My Apps card (kept outside all tool hubs)
-        val myAppsIconShape = RoundedCornerShape(16.dp)
+        // Top Quick Access Cards: My Apps & Quick Calculator (50/50 split)
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(22.dp))
-                .clickable {
-                    activeHubName = null
-                    activeToolName = null
-                    showMyApps = true
-                }
-                .padding(15.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // My Apps Card
+            val myAppsIconShape = RoundedCornerShape(14.dp)
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+                    .clickable {
+                        activeHubName = null
+                        activeToolName = null
+                        showMyApps = true
+                    }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(42.dp)
                         .shadow(
-                            elevation = 10.dp,
+                            elevation = 8.dp,
                             shape = myAppsIconShape,
                             ambientColor = Color(0xFF0F766E).copy(alpha = 0.55f),
                             spotColor = Color(0xFF0F766E).copy(alpha = 0.65f)
@@ -681,61 +680,113 @@ fun HomeScreen(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(24.dp)
-                            .clip(RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.44f),
-                                        Color.White.copy(alpha = 0.10f),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                    )
                     Icon(
                         imageVector = Icons.Rounded.Apps,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.nav_my_apps),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (webApps.isNotEmpty()) {
+                            Spacer(Modifier.width(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = webApps.size.toString(),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
                     Text(
-                        text = stringResource(R.string.nav_my_apps),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = stringResource(R.string.tool_my_apps_desc),
-                        fontSize = 11.sp,
+                        text = if (isBn) "পছন্দের শর্টকাট" else "Shortcuts",
+                        fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            if (webApps.isNotEmpty()) {
+
+            // Quick Calculator Card
+            val calcIconShape = RoundedCornerShape(14.dp)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+                    .clickable {
+                        onOpenCalculator()
+                    }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Box(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                        .size(42.dp)
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = calcIconShape,
+                            ambientColor = Color(0xFFEA580C).copy(alpha = 0.55f),
+                            spotColor = Color(0xFFEA580C).copy(alpha = 0.65f)
+                        )
+                        .clip(calcIconShape)
+                        .background(Brush.linearGradient(listOf(Color(0xFFFFB347), Color(0xFFEA580C))))
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.55f),
+                                    Color.White.copy(alpha = 0.12f)
+                                )
+                            ),
+                            shape = calcIconShape
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Calculate,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
-                        text = webApps.size.toString(),
-                        fontSize = 11.sp,
+                        text = stringResource(R.string.tool_calculator),
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (isBn) "দ্রুত হিসাব করুন" else "Quick Calc",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
