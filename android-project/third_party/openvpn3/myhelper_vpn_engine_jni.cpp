@@ -686,7 +686,7 @@ void runConnect(std::shared_ptr<EngineHandle> handle)
         openvpn::ClientAPI::Config config;
         config.content = std::move(handle->profile);
         handle->profile.clear();
-        config.connTimeout = 10;
+        config.connTimeout = 25;
         config.googleDnsFallback = true;
         config.tlsCertProfileOverride = "legacy-default";
         config.enableLegacyAlgorithms = true;

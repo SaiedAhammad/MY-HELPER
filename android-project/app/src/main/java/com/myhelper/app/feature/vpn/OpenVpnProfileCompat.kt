@@ -135,7 +135,7 @@ internal object OpenVpnProfileCompat {
             kept.add("$DATA_CIPHERS_FALLBACK ${legacyCipher ?: "AES-128-CBC"}$lineEnding")
         }
         if (!hasServerPollTimeout) {
-            kept.add("$SERVER_POLL_TIMEOUT 6$lineEnding")
+            kept.add("$SERVER_POLL_TIMEOUT 15$lineEnding")
         }
         if (!hasConnectRetryMax) {
             kept.add("$CONNECT_RETRY_MAX 1$lineEnding")

@@ -640,8 +640,8 @@ class MyHelperVpnService : VpnService() {
     companion object {
         private const val CHANNEL_ID = "myhelper_vpn_channel"
         private const val NOTIFICATION_ID = 3001
-        private const val PER_SERVER_FAILOVER_TIMEOUT_MS = 7_000L
-        private const val SINGLE_SERVER_TIMEOUT_MS = 12_000L
+        private const val PER_SERVER_FAILOVER_TIMEOUT_MS = 20_000L
+        private const val SINGLE_SERVER_TIMEOUT_MS = 30_000L
         private val FATAL_ERROR_EVENTS = setOf(
             "CONNECTION_TIMEOUT",
             "HANDSHAKE_TIMEOUT",
