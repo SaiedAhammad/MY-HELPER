@@ -262,6 +262,7 @@ class MyHelperVpnService : VpnService() {
         server: VpnServer
     ) {
         if (attemptId != activeAttemptId) return
+        eventTrail.add(eventName + " " + info.take(80))
 
         when {
             eventName == "CONNECTED" -> {
