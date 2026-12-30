@@ -37,4 +37,37 @@ internal object TunConfigValidation {
     }
 
     fun isValidDnsServer(value: String): Boolean = isIpv4(value) || isIpv6(value)
+
+    fun isPublicRoutableDns(value: String): Boolean {
+        if (!isValidDnsServer(value)) return false
+        return try {
+            val addr = InetAddress.getByName(value)
+            !addr.isAnyLocalAddress &&
+                !addr.isLoopbackAddress &&
+                !addr.isLinkLocalAddress &&
+                !addr.isSiteLocalAddress &&
+                !addr.isMulticastAddress &&
+                !isCgnatOrUniqueLocal(addr)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isCgnatOrUniqueLocal(addr: InetAddress): Boolean {
+        val bytes = addr.address
+        if (bytes.size == 4) {
+            val b0 = bytes[0].toInt() and 0xFF
+            val b1 = bytes[1].toInt() and 0xFF
+            // RFC 6598 100.64.0.0/10 carrier-grade NAT
+            if (b0 == 100 && b1 in 64..127) return true
+            // 0.0.0.0/8
+            if (b0 == 0) return true
+        } else if (bytes.size == 16) {
+            val b0 = bytes[0].toInt() and 0xFF
+            // fc00::/7 unique local IPv6
+            if ((b0 and 0xFE) == 0xFC) return true
+        }
+        return false
+    }
 }
+

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MenuBook
@@ -173,8 +174,7 @@ private val TOOL_HUBS = listOf(
             ToolTabDef(ToolId.LiveTranslator, R.string.tool_live_translator, Icons.Rounded.Translate),
             ToolTabDef(ToolId.PictureTranslator, R.string.tool_picture_translator, Icons.Rounded.Image),
             ToolTabDef(ToolId.ScreenTranslator, R.string.tool_screen_translator, Icons.Rounded.Crop),
-            ToolTabDef(ToolId.ProEnglish, R.string.tool_pro_english, Icons.Rounded.AutoAwesome),
-            ToolTabDef(ToolId.Dictionary, R.string.tool_dictionary, Icons.Rounded.MenuBook)
+            ToolTabDef(ToolId.ProEnglish, R.string.tool_pro_english, Icons.Rounded.AutoAwesome)
         )
     ),
     HubDef(
@@ -256,6 +256,8 @@ fun HomeScreen(
     onDeleteApp: (String) -> Unit,
     onLaunchWebApp: (WebAppEntity) -> Unit,
     onOpenCalculator: () -> Unit,
+    onOpenKeyboard: () -> Unit,
+    onOpenDictionary: () -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenMenu: () -> Unit
@@ -799,6 +801,138 @@ fun HomeScreen(
                     )
                     Text(
                         text = if (isBn) "দ্রুত হিসাব করুন" else "Quick Calc",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Second Quick Access Row: Keyboard (under My Apps) & Dictionary (under Calculator)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Keyboard Card
+            val kbdIconShape = RoundedCornerShape(14.dp)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+                    .clickable(onClick = onOpenKeyboard)
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = kbdIconShape,
+                            ambientColor = Color(0xFF4F46E5).copy(alpha = 0.55f),
+                            spotColor = Color(0xFF4F46E5).copy(alpha = 0.65f)
+                        )
+                        .clip(kbdIconShape)
+                        .background(Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFF2563EB))))
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.55f),
+                                    Color.White.copy(alpha = 0.12f)
+                                )
+                            ),
+                            shape = kbdIconShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Keyboard,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = stringResource(R.string.tool_keyboard),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(R.string.tool_keyboard_desc),
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Dictionary Card
+            val dictIconShape = RoundedCornerShape(14.dp)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+                    .clickable(onClick = onOpenDictionary)
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = dictIconShape,
+                            ambientColor = Color(0xFF0284C7).copy(alpha = 0.55f),
+                            spotColor = Color(0xFF0284C7).copy(alpha = 0.65f)
+                        )
+                        .clip(dictIconShape)
+                        .background(Brush.linearGradient(listOf(Color(0xFF38BDF8), Color(0xFF0284C7))))
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.55f),
+                                    Color.White.copy(alpha = 0.12f)
+                                )
+                            ),
+                            shape = dictIconShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MenuBook,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = stringResource(R.string.tool_dictionary),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (isBn) "অফলাইন অভিধান" else "EN · AR · BN",
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

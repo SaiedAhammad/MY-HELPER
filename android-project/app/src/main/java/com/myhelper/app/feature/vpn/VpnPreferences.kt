@@ -15,6 +15,14 @@ class VpnPreferences(context: Context) {
         get() = prefs.getBoolean("auto_failover", true)
         set(value) = prefs.edit().putBoolean("auto_failover", value).apply()
 
+    var vpnSessionActive: Boolean
+        get() = prefs.getBoolean("vpn_session_active", false)
+        set(value) = prefs.edit().putBoolean("vpn_session_active", value).apply()
+
+    var lastConnectedServerName: String
+        get() = prefs.getString("last_connected_server_name", "").orEmpty()
+        set(value) = prefs.edit().putString("last_connected_server_name", value).apply()
+
     var favoriteServerIds: Set<String>
         get() = prefs.getStringSet("favorite_server_ids", emptySet())?.toSet() ?: emptySet()
         set(value) = prefs.edit().putStringSet("favorite_server_ids", value).apply()

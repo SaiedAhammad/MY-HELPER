@@ -284,7 +284,7 @@
     <string name="tool_zip_tools">জিপ / আনজিপ</string>
     <string name="tool_zip_tools_desc">পাসওয়ার্ডযুক্ত ZIP আনজিপ ও তৈরি</string>
     <string name="hub_translator_title">ট্রান্সলেটর</string>
-    <string name="hub_translator_desc">টেক্সট, ভয়েস, ছবি, স্ক্রিন, প্রো ইংলিশ ও অভিধান</string>
+    <string name="hub_translator_desc">টেক্সট, ভয়েস, ছবি, স্ক্রিন ও প্রো ইংলিশ</string>
     <string name="hub_pdf_docs_title">PDF ও ডকুমেন্টস</string>
     <string name="hub_pdf_docs_desc">PDF, স্প্লিট, স্ক্যানার, OCR, ডক্স ও ZIP</string>
     <string name="hub_media_title">ছবি ও মিডিয়া</string>
@@ -309,4 +309,10 @@
     <string name="tool_prayer_qibla">নামাজ ও কিবলা</string>
     <string name="tool_qr_barcode">QR / বারকোড</string>
     <string name="tool_speed_test">স্পিড টেস্ট</string>
+    <string name="tool_keyboard">মাই কিবোর্ড</string>
+    <string name="tool_keyboard_desc">প্রভাত, আরবি ও ইংরেজি</string>
+    <string name="kbd_ime_label">মাই কিবোর্ড</string>
+    <string name="kbd_subtype_en">English (US)</string>
+    <string name="kbd_subtype_bn">বাংলা (প্রভাত)</string>
+    <string name="kbd_subtype_ar">العربية</string>
 </resources>

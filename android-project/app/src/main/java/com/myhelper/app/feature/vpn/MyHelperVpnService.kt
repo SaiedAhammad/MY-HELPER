@@ -5,9 +5,15 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.TrafficStats
 import android.net.VpnService
 import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.myhelper.app.MainActivity
 import kotlinx.coroutines.CoroutineScope
@@ -61,11 +67,48 @@ class MyHelperVpnService : VpnService() {
     private var queueIndex: Int = 0
 
     private var timeoutJob: Job? = null
+    private var reconnectTimeoutJob: Job? = null
     private var statsJob: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var networkCallbackRegistered: Boolean = false
+
+    @Volatile
+    private var lastObservedNetwork: Network? = null
+
+    @Volatile
+    private var lastNetworkReconnectAtMs: Long = 0L
+
     private var sessionStartMs: Long = 0L
     private var activeServerName: String = ""
     private var activeCountryCode: String = "UN"
     private lateinit var vpnPrefs: VpnPreferences
+
+    private val connectivityManager by lazy {
+        getSystemService(ConnectivityManager::class.java)
+    }
+
+    private val physicalNetworkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            val previous = lastObservedNetwork
+            lastObservedNetwork = network
+            if (previous == null || previous == network) return
+            if (disconnectRequested || !hasConnectedInAttempt) return
+            val h = engineHandle
+            if (h == 0L) return
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastNetworkReconnectAtMs < 2_000L) return
+            lastNetworkReconnectAtMs = now
+            serviceScope.launch {
+                runCatching { OpenVpn3Native.nativeReconnect(h, 0) }
+            }
+        }
+
+        override fun onLost(network: Network) {
+            if (lastObservedNetwork == network) {
+                lastObservedNetwork = null
+            }
+        }
+    }
 
     private val ipLookupClient = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
@@ -80,7 +123,41 @@ class MyHelperVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        if (intent == null) {
+            if (!vpnPrefs.vpnSessionActive || VpnService.prepare(this) != null) {
+                vpnPrefs.vpnSessionActive = false
+                updateState(VpnRuntimeState(status = VpnStatus.DISCONNECTED))
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            startForeground(NOTIFICATION_ID, buildNotification("Reconnecting VPN…", false))
+            serviceScope.launch {
+                val imported = VpnGateRepository.loadImportedProfiles(applicationContext)
+                val cached = VpnGateRepository.loadCachedServers(applicationContext)
+                val all = imported + cached
+                val selected = all.firstOrNull { it.id == vpnPrefs.selectedServerId } ?: all.firstOrNull()
+                if (selected == null || disconnectRequested) {
+                    vpnPrefs.vpnSessionActive = false
+                    updateState(VpnRuntimeState(status = VpnStatus.DISCONNECTED))
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                    return@launch
+                }
+                val queue = if (vpnPrefs.autoFailover && !selected.isImported) {
+                    VpnGateRepository.buildFailoverQueue(selected, all)
+                } else {
+                    listOf(selected)
+                }
+                disconnectRequested = false
+                pendingQueue = queue
+                queueIndex = 0
+                connectServerFromQueue(0)
+            }
+            return START_STICKY
+        }
+
+        when (intent.action) {
             ACTION_DISCONNECT -> {
                 disconnectInternal()
                 return START_NOT_STICKY
@@ -117,6 +194,7 @@ class MyHelperVpnService : VpnService() {
 
                 if (queue.isEmpty()) {
                     timeoutJob?.cancel()
+                    reconnectTimeoutJob?.cancel()
                     statsJob?.cancel()
                     stopEngineOnly()
                     updateState(
@@ -150,8 +228,11 @@ class MyHelperVpnService : VpnService() {
         val attemptId = attemptSeq.incrementAndGet()
         activeAttemptId = attemptId
         timeoutJob?.cancel()
+        reconnectTimeoutJob?.cancel()
         statsJob?.cancel()
         stopEngineOnly()
+        acquireWakeLock()
+        registerNetworkCallback()
         hasConnectedInAttempt = false
         lastErrorReason = null
         lastNativeDiag = null
@@ -211,12 +292,14 @@ class MyHelperVpnService : VpnService() {
             onLog = { line ->
                 if (attemptId == activeAttemptId && line.isNotBlank()) {
                     val clean = line.trim().take(200)
-                    val isGenericRestart = clean.contains("Client terminated", ignoreCase = true)
-                    if (!isGenericRestart || lastNativeDiag.isNullOrBlank()) {
-                        lastNativeDiag = clean
+                    val isBenign = isBenignDiagnostic(clean)
+                    if (!isBenign || lastNativeDiag.isNullOrBlank()) {
+                        if (!isBenign) {
+                            lastNativeDiag = clean
+                        }
                     }
                     synchronized(diagTrail) {
-                        if (!isGenericRestart || diagTrail.isEmpty()) {
+                        if (!isBenign || diagTrail.isEmpty()) {
                             if (diagTrail.lastOrNull() != clean) {
                                 if (diagTrail.size >= 6) {
                                     diagTrail.removeAt(0)
@@ -311,9 +394,12 @@ class MyHelperVpnService : VpnService() {
         when {
             eventName == "CONNECTED" -> {
                 timeoutJob?.cancel()
+                reconnectTimeoutJob?.cancel()
                 hasConnectedInAttempt = true
                 lastErrorReason = null
-                sessionStartMs = System.currentTimeMillis()
+                if (sessionStartMs <= 0L) {
+                    sessionStartMs = System.currentTimeMillis()
+                }
                 vpnPrefs.selectedServerId = server.id
                 updateState(
                     VpnRuntimeState(
@@ -335,7 +421,10 @@ class MyHelperVpnService : VpnService() {
             }
             eventName == "DISCONNECTED" -> {
                 timeoutJob?.cancel()
+                reconnectTimeoutJob?.cancel()
                 statsJob?.cancel()
+                unregisterNetworkCallback()
+                releaseWakeLock()
                 if (hasConnectedInAttempt) {
                     recordCurrentSession()
                 }
@@ -407,13 +496,38 @@ class MyHelperVpnService : VpnService() {
                     "GET_CONFIG" -> "Loading tunnel config…"
                     "ASSIGN_IP", "ADD_ROUTES" -> "Configuring VPN tunnel…"
                     "AUTH" -> "Authenticating…"
-                    "RECONNECTING" -> "Retrying connection…"
+                    "RECONNECTING" -> "Reconnecting…"
                     "PAUSE" -> "Connection paused…"
                     "RESUME" -> "Resuming…"
                     else -> eventName
                 }
-                if (_state.value.status == VpnStatus.CONNECTING) {
-                    val suffix = if (pendingQueue.size > 1) " (${queueIndex + 1}/${pendingQueue.size})" else ""
+                if (eventName == "RECONNECTING" && hasConnectedInAttempt) {
+                    statsJob?.cancel()
+                    updateState(
+                        _state.value.copy(
+                            status = VpnStatus.CONNECTING,
+                            statusMessage = "Reconnecting…",
+                            rxBps = 0L,
+                            txBps = 0L
+                        )
+                    )
+                    updateNotification("Reconnecting… · ${server.name}", false)
+                    reconnectTimeoutJob?.cancel()
+                    reconnectTimeoutJob = serviceScope.launch {
+                        delay(RECONNECT_TIMEOUT_MS)
+                        if (attemptId == activeAttemptId && !disconnectRequested && _state.value.status == VpnStatus.CONNECTING) {
+                            failAttempt(
+                                attemptId,
+                                lastErrorReason ?: "Connection lost — server did not respond. Try another server.",
+                                server.name,
+                                server.countryCode,
+                                server.ip,
+                                server.protocol
+                            )
+                        }
+                    }
+                } else if (_state.value.status == VpnStatus.CONNECTING) {
+                    val suffix = if (pendingQueue.size > 1 && !hasConnectedInAttempt) " (${queueIndex + 1}/${pendingQueue.size})" else ""
                     updateState(_state.value.copy(statusMessage = "$pretty$suffix"))
                     updateNotification("$pretty · ${server.name}", false)
                 }
@@ -448,7 +562,10 @@ class MyHelperVpnService : VpnService() {
     ) {
         if (attemptId != activeAttemptId) return
         timeoutJob?.cancel()
+        reconnectTimeoutJob?.cancel()
         statsJob?.cancel()
+        unregisterNetworkCallback()
+        releaseWakeLock()
         if (hasConnectedInAttempt) {
             recordCurrentSession()
         }
@@ -487,8 +604,16 @@ class MyHelperVpnService : VpnService() {
         }
     }
 
+    private fun isBenignDiagnostic(line: String): Boolean {
+        return line.contains("Client terminated", ignoreCase = true) ||
+            line.contains("SSL Handshake", ignoreCase = true) ||
+            line.contains("VERIFY OK", ignoreCase = true) ||
+            line.contains("Session is ACTIVE", ignoreCase = true)
+    }
+
     private fun formatVpnError(eventName: String, info: String, fallback: String?): String {
-        val detail = info.trim().ifBlank { lastNativeDiag.orEmpty() }.take(120)
+        val rawDetail = info.trim().ifBlank { lastNativeDiag.orEmpty() }.take(120)
+        val detail = if (isBenignDiagnostic(rawDetail)) "" else rawDetail
         val suffix = if (detail.isNotEmpty()) " ($detail)" else ""
         return when (eventName) {
             "CONNECTION_TIMEOUT", "HANDSHAKE_TIMEOUT" ->
@@ -563,7 +688,10 @@ class MyHelperVpnService : VpnService() {
         disconnectRequested = true
         activeAttemptId = attemptSeq.incrementAndGet()
         timeoutJob?.cancel()
+        reconnectTimeoutJob?.cancel()
         statsJob?.cancel()
+        unregisterNetworkCallback()
+        releaseWakeLock()
         if (hasConnectedInAttempt) {
             recordCurrentSession()
         }
@@ -587,10 +715,64 @@ class MyHelperVpnService : VpnService() {
         }
     }
 
+    private fun acquireWakeLock() {
+        runCatching {
+            val existing = wakeLock
+            if (existing?.isHeld == true) return
+            val pm = getSystemService(PowerManager::class.java) ?: return
+            val wl = existing ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "myhelper:vpn").apply {
+                setReferenceCounted(false)
+            }
+            wl.acquire(WAKE_LOCK_MAX_MS)
+            wakeLock = wl
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            wakeLock?.let { wl ->
+                if (wl.isHeld) wl.release()
+            }
+        }
+    }
+
+    private fun registerNetworkCallback() {
+        if (networkCallbackRegistered) return
+        runCatching {
+            lastObservedNetwork = null
+            lastNetworkReconnectAtMs = 0L
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build()
+            connectivityManager?.registerNetworkCallback(request, physicalNetworkCallback)
+            networkCallbackRegistered = true
+        }
+    }
+
+    private fun unregisterNetworkCallback() {
+        if (!networkCallbackRegistered) return
+        runCatching {
+            connectivityManager?.unregisterNetworkCallback(physicalNetworkCallback)
+        }
+        networkCallbackRegistered = false
+        lastObservedNetwork = null
+    }
+
     private fun updateState(newState: VpnRuntimeState) {
-        val prevStatus = _state.value.status
+        val prev = _state.value
         _state.value = newState
-        if (prevStatus != newState.status || newState.status == VpnStatus.CONNECTING) {
+        val isActive = newState.status == VpnStatus.CONNECTED || newState.status == VpnStatus.CONNECTING
+        vpnPrefs.vpnSessionActive = isActive
+        if (newState.status == VpnStatus.CONNECTED && newState.activeServerName.isNotBlank()) {
+            vpnPrefs.lastConnectedServerName = newState.activeServerName
+        } else if (!isActive) {
+            vpnPrefs.lastConnectedServerName = ""
+        }
+        if (prev.status != newState.status ||
+            prev.statusMessage != newState.statusMessage ||
+            prev.activeServerName != newState.activeServerName
+        ) {
             VpnQuickTileService.requestSync(this)
         }
     }
@@ -602,7 +784,10 @@ class MyHelperVpnService : VpnService() {
 
     override fun onDestroy() {
         timeoutJob?.cancel()
+        reconnectTimeoutJob?.cancel()
         statsJob?.cancel()
+        unregisterNetworkCallback()
+        releaseWakeLock()
         stopEngineOnly()
         serviceScope.cancel()
         super.onDestroy()
@@ -704,6 +889,8 @@ class MyHelperVpnService : VpnService() {
         private const val NOTIFICATION_ID = 3001
         private const val PER_SERVER_FAILOVER_TIMEOUT_MS = 20_000L
         private const val SINGLE_SERVER_TIMEOUT_MS = 30_000L
+        private const val RECONNECT_TIMEOUT_MS = 35_000L
+        private const val WAKE_LOCK_MAX_MS = 12L * 60L * 60L * 1000L
         private val FATAL_ERROR_EVENTS = setOf(
             "CONNECTION_TIMEOUT",
             "HANDSHAKE_TIMEOUT",
@@ -781,7 +968,18 @@ class MyHelperVpnService : VpnService() {
             val intent = Intent(context, MyHelperVpnService::class.java).apply {
                 action = ACTION_DISCONNECT
             }
-            context.startService(intent)
+            val started = runCatching {
+                context.startService(intent)
+                true
+            }.getOrDefault(false)
+            if (!started) {
+                VpnPreferences(context).apply {
+                    vpnSessionActive = false
+                    lastConnectedServerName = ""
+                }
+                _state.value = VpnRuntimeState(status = VpnStatus.DISCONNECTED)
+                VpnQuickTileService.requestSync(context)
+            }
         }
     }
 }

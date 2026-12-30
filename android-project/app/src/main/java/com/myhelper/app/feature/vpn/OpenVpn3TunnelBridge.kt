@@ -139,10 +139,11 @@ internal class OpenVpn3TunnelBridge(
     fun tunBuilderSetDnsOptions(servers: Array<String>, searchDomains: Array<String>): Boolean {
         val current = builder ?: return false
         val override = TunnelPolicy.dnsServers
-        // Many public VPNGate configs omit pushed DNS; default cleanly to Cloudflare/Google
+        // Skip slow/private RFC1918 pushed DNS (e.g. VPNGate 10.244.254.254) when no explicit override is set
+        val publicPushed = servers.filter { TunConfigValidation.isPublicRoutableDns(it) }
         val requested = when {
             override.isNotEmpty() -> override
-            servers.isNotEmpty() -> servers.toList()
+            publicPushed.isNotEmpty() -> publicPushed
             else -> listOf("1.1.1.1", "8.8.8.8")
         }
         var valid = requested.filter { server ->
@@ -169,7 +170,8 @@ internal class OpenVpn3TunnelBridge(
 
     fun tunBuilderSetMtu(mtu: Int): Boolean {
         val current = builder ?: return false
-        val clamped = mtu.coerceIn(1280, 1500)
+        // Clamp to 1360 to prevent PMTUD blackholes over mobile 4G/LTE GTP-U/CGNAT links
+        val clamped = mtu.coerceIn(1280, 1360)
         return runCatching {
             current.setMtu(clamped)
             true

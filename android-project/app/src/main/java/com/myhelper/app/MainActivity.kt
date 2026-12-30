@@ -37,14 +37,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
@@ -92,6 +95,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -107,6 +111,7 @@ import com.myhelper.app.feature.downloads.DownloadsScreen
 import com.myhelper.app.feature.downloads.VideoMetadata
 import com.myhelper.app.feature.downloads.YtDlpEngine
 import com.myhelper.app.feature.home.HomeScreen
+import com.myhelper.app.feature.keyboard.KeyboardSettingsScreen
 import com.myhelper.app.feature.myapps.WebAppFullScreenView
 import com.myhelper.app.feature.notebook.NotebookScreen
 import com.myhelper.app.feature.settings.AppUpdateChecker
@@ -115,6 +120,7 @@ import com.myhelper.app.feature.settings.SettingsScreen
 import com.myhelper.app.feature.tools.AppLockMonitorService
 import com.myhelper.app.feature.tools.AppLockPrefs
 import com.myhelper.app.feature.tools.CalculatorFullScreen
+import com.myhelper.app.feature.tools.DictionaryToolContent
 import com.myhelper.app.feature.vpn.VpnScreen
 import com.myhelper.app.ui.components.FloatingPillBottomBar
 import com.myhelper.app.ui.components.HelperTab
@@ -134,6 +140,7 @@ class MainActivity : AppCompatActivity() {
     private val pinnedAppState = mutableStateOf<WebAppEntity?>(null)
     private val openUpdateSignal = mutableStateOf(false)
     private val openTabSignal = mutableStateOf<String?>(null)
+    private val openKeyboardSettingsSignal = mutableStateOf(false)
 
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -168,6 +175,8 @@ class MainActivity : AppCompatActivity() {
             var inputError by remember { mutableStateOf<String?>(null) }
             var launchedWebApp by remember { mutableStateOf(pinnedAppState.value) }
             var showCalculator by rememberSaveable { mutableStateOf(false) }
+            var showKeyboardSettings by rememberSaveable { mutableStateOf(false) }
+            var showDictionary by rememberSaveable { mutableStateOf(false) }
 
             var probingInfo by remember { mutableStateOf(false) }
             var videoInfo by remember { mutableStateOf<VideoMetadata?>(null) }
@@ -326,6 +335,13 @@ class MainActivity : AppCompatActivity() {
                 openTabSignal.value = null
             }
 
+            if (openKeyboardSettingsSignal.value) {
+                showKeyboardSettings = true
+                showDictionary = false
+                showCalculator = false
+                openKeyboardSettingsSignal.value = false
+            }
+
             sharedUrlState.value?.let { incoming ->
                 urlInput = incoming
                 currentRoute = HelperTab.Downloads.name
@@ -344,11 +360,17 @@ class MainActivity : AppCompatActivity() {
             BackHandler(enabled = !drawerState.isOpen && launchedWebApp != null) {
                 launchedWebApp = null
             }
-            BackHandler(enabled = !drawerState.isOpen && launchedWebApp == null && showCalculator) {
+            BackHandler(enabled = !drawerState.isOpen && launchedWebApp == null && showDictionary) {
+                showDictionary = false
+            }
+            BackHandler(enabled = !drawerState.isOpen && launchedWebApp == null && !showDictionary && showKeyboardSettings) {
+                showKeyboardSettings = false
+            }
+            BackHandler(enabled = !drawerState.isOpen && launchedWebApp == null && !showDictionary && !showKeyboardSettings && showCalculator) {
                 showCalculator = false
             }
             BackHandler(
-                enabled = !drawerState.isOpen && launchedWebApp == null && !showCalculator && currentRoute != HelperTab.Home.name
+                enabled = !drawerState.isOpen && launchedWebApp == null && !showDictionary && !showKeyboardSettings && !showCalculator && currentRoute != HelperTab.Home.name
             ) {
                 currentRoute = HelperTab.Home.name
             }
@@ -366,6 +388,63 @@ class MainActivity : AppCompatActivity() {
                                 onExit = { launchedWebApp = null }
                             )
                         }
+                    } else if (showDictionary) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.background)
+                                .statusBarsPadding()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp)
+                                .padding(top = 12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                                        .clickable { showDictionary = false },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = stringResource(R.string.back_label),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.tool_dictionary),
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (settings.language == "bn") "ইংরেজি, আরবি ও বাংলা অফলাইন অভিধান" else "Offline English, Arabic & Bangla dictionary",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            DictionaryToolContent()
+                        }
+                    } else if (showKeyboardSettings) {
+                        KeyboardSettingsScreen(
+                            onClose = { showKeyboardSettings = false },
+                            onOpenDictionary = { showDictionary = true }
+                        )
                     } else if (showCalculator) {
                         CalculatorFullScreen(onClose = { showCalculator = false })
                     } else {
@@ -488,6 +567,8 @@ class MainActivity : AppCompatActivity() {
                                             onDeleteApp = { id -> scope.launch { db.webAppDao().deleteById(id) } },
                                             onLaunchWebApp = { app -> launchedWebApp = app },
                                             onOpenCalculator = { showCalculator = true },
+                                            onOpenKeyboard = { showKeyboardSettings = true },
+                                            onOpenDictionary = { showDictionary = true },
                                             onCheckUpdates = { triggerUpdateCheck(manualFeedback = true) },
                                             onOpenSettings = { currentRoute = "Settings" },
                                             onOpenMenu = { scope.launch { drawerState.open() } }
@@ -743,6 +824,9 @@ class MainActivity : AppCompatActivity() {
         if (intent == null) return
         if (intent.getBooleanExtra(AppUpdateChecker.EXTRA_SHOW_UPDATE_DIALOG, false)) {
             openUpdateSignal.value = true
+        }
+        if (intent.getBooleanExtra("extra_open_keyboard_settings", false)) {
+            openKeyboardSettingsSignal.value = true
         }
         val targetTab = intent.getStringExtra("extra_open_tab")
         if (!targetTab.isNullOrBlank()) {
