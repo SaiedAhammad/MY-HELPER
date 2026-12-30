@@ -304,7 +304,7 @@ fun VpnScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (liveServers.isEmpty()) {
+        if (liveServers.isEmpty() || VpnGateRepository.isCacheStale(context)) {
             refreshServers()
         }
     }
@@ -507,7 +507,7 @@ fun VpnScreen(
                         },
                         fontSize = 12.sp,
                         color = if (runtime.status == VpnStatus.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
+                        maxLines = if (runtime.status == VpnStatus.ERROR) 8 else 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

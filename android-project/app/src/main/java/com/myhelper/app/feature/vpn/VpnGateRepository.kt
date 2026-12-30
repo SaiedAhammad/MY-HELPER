@@ -263,6 +263,13 @@ object VpnGateRepository {
         )
     }
 
+    fun isCacheStale(context: Context, maxAgeMs: Long = 2L * 60L * 60L * 1000L): Boolean {
+        val cache = File(context.filesDir, CACHE_FILE)
+        if (!cache.exists()) return true
+        val age = System.currentTimeMillis() - cache.lastModified()
+        return age < 0L || age > maxAgeMs
+    }
+
     fun loadCachedServers(context: Context): List<VpnServer> {
         // Delete legacy cache if present so old dead server lists never linger
         val legacy = File(context.filesDir, LEGACY_CACHE_FILE)

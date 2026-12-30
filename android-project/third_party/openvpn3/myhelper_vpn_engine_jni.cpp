@@ -26,6 +26,7 @@
 
 #include <client/ovpncli.hpp>
 #include <openvpn/common/version.hpp>
+#include <psa/crypto.h>
 
 // Same log wiring ovpncli.cpp uses, so packet-level protocol logging can be
 // enabled at runtime for debug builds.
@@ -122,6 +123,30 @@ std::string redact(const std::string& text)
     return out;
 }
 
+/**
+ * High-signal engine failure/handshake markers safe to forward (after redact())
+ * in release builds when full protocol debug logging is disabled.
+ */
+bool isDiagnosticLog(const std::string& text)
+{
+    return text.find("Client exception") != std::string::npos
+        || text.find("Session invalidated") != std::string::npos
+        || text.find("Transport Error") != std::string::npos
+        || text.find("Proxy Error") != std::string::npos
+        || text.find("mbed TLS") != std::string::npos
+        || text.find("VERIFY FAIL") != std::string::npos
+        || text.find("TUN Error") != std::string::npos
+        || text.find("AUTH_FAILED") != std::string::npos
+        || text.find("Client terminated") != std::string::npos
+        || text.find("Server poll timeout") != std::string::npos
+        || text.find("Client halt") != std::string::npos
+        || text.find("SSL Handshake") != std::string::npos
+        || text.find("TLS Error") != std::string::npos
+        || text.find("TLS handshake") != std::string::npos
+        || text.find("CRYPTO") != std::string::npos
+        || text.find("ERR_") != std::string::npos;
+}
+
 class AndroidOpenVpnClient final : public OpenVPNClient
 {
   public:
@@ -154,8 +179,7 @@ class AndroidOpenVpnClient final : public OpenVPNClient
         m_teardown = env_->GetMethodID(cls, "tunBuilderTeardown", "(Z)V");
         m_protect = env_->GetMethodID(cls, "protectSocket", "(I)Z");
         m_event = env_->GetMethodID(cls, "onNativeEvent", "(Ljava/lang/String;Ljava/lang/String;ZZ)V");
-        if (debug_log_)
-            m_log = env_->GetMethodID(cls, "onNativeLog", "(Ljava/lang/String;)V");
+        m_log = env_->GetMethodID(cls, "onNativeLog", "(Ljava/lang/String;)V");
         if (env_->ExceptionCheck())
             env_->ExceptionClear();
 
@@ -410,11 +434,23 @@ class AndroidOpenVpnClient final : public OpenVPNClient
 
     void log(const LogInfo& li) override
     {
-        // Production builds discard core logs: they can contain profile and
-        // connection detail. Debug builds forward a redacted copy so transport
-        // problems can be diagnosed without exposing credentials or addresses.
-        if (debug_log_ && m_log != nullptr && !li.text.empty())
-            emitLog(redact(li.text));
+        if (li.text.empty())
+            return;
+        const bool diag = isDiagnosticLog(li.text);
+        if (!debug_log_ && !diag)
+            return;
+        const std::string redacted = redact(li.text);
+        if (redacted.empty())
+            return;
+        if (diag)
+            last_diag_ = redacted;
+        if (m_log != nullptr)
+            emitLog(redacted);
+    }
+
+    const std::string& lastDiag() const
+    {
+        return last_diag_;
     }
 
     void acc_event(const openvpn::ClientAPI::AppCustomControlMessageEvent&) override
@@ -583,6 +619,7 @@ class AndroidOpenVpnClient final : public OpenVPNClient
     jmethodID m_protect = nullptr;
     jmethodID m_event = nullptr;
     jmethodID m_log = nullptr;
+    std::string last_diag_;
 };
 
 struct EngineHandle
@@ -683,59 +720,69 @@ void runConnect(std::shared_ptr<EngineHandle> handle)
             handle->client = &client;
         }
 
-        psa_crypto_init();
-        openvpn::ClientAPI::Config config;
-        config.content = std::move(handle->profile);
-        handle->profile.clear();
-        config.connTimeout = 25;
-        config.googleDnsFallback = true;
-        config.tlsCertProfileOverride = "legacy-default";
-        config.enableLegacyAlgorithms = true;
-        config.enableNonPreferredDCAlgorithms = true;
-        config.compressionMode = "asym";
-        config.allowUnusedAddrFamilies = "yes";
-
-        if (handle->cancel_requested.load())
+        const psa_status_t psa_status = psa_crypto_init();
+        if (psa_status != PSA_SUCCESS)
         {
-            sendEvent(env, handle->bridge, "DISCONNECTED", "", false, false);
+            const std::string msg = "psa_crypto_init failed: " + std::to_string(static_cast<int>(psa_status));
+            sendEvent(env, handle->bridge, "CRYPTO_ERROR", msg.c_str(), true, true);
         }
         else
         {
-            const auto eval = client.eval_config(config);
-            if (eval.error)
-            {
-                const std::string msg = eval.message.empty() ? std::string("configuration rejected") : redact(eval.message);
-                sendEvent(env, handle->bridge, "CONFIG_ERROR", msg.c_str(), true, true);
-            }
-            else if (handle->cancel_requested.load())
+            openvpn::ClientAPI::Config config;
+            config.content = std::move(handle->profile);
+            handle->profile.clear();
+            config.connTimeout = 25;
+            config.googleDnsFallback = true;
+            config.tlsCertProfileOverride = "legacy-default";
+            config.enableLegacyAlgorithms = true;
+            config.enableNonPreferredDCAlgorithms = true;
+            config.compressionMode = "asym";
+            config.allowUnusedAddrFamilies = "yes";
+
+            if (handle->cancel_requested.load())
             {
                 sendEvent(env, handle->bridge, "DISCONNECTED", "", false, false);
             }
             else
             {
-                bool creds_ok = true;
-                if (!handle->username.empty() || !handle->password.empty())
+                const auto eval = client.eval_config(config);
+                if (eval.error)
                 {
-                    openvpn::ClientAPI::ProvideCreds creds;
-                    creds.username = handle->username;
-                    creds.password = handle->password;
-                    handle->username.clear();
-                    handle->password.clear();
-                    const auto cstat = client.provide_creds(creds);
-                    if (cstat.error)
-                    {
-                        creds_ok = false;
-                        const std::string msg = cstat.message.empty() ? std::string("credentials rejected") : redact(cstat.message);
-                        sendEvent(env, handle->bridge, "AUTH_FAILED", msg.c_str(), true, true);
-                    }
+                    const std::string msg = eval.message.empty() ? std::string("configuration rejected") : redact(eval.message);
+                    sendEvent(env, handle->bridge, "CONFIG_ERROR", msg.c_str(), true, true);
                 }
-                if (creds_ok)
+                else if (handle->cancel_requested.load())
                 {
-                    const auto status = client.connect();
-                    if (status.error)
+                    sendEvent(env, handle->bridge, "DISCONNECTED", "", false, false);
+                }
+                else
+                {
+                    bool creds_ok = true;
+                    if (!handle->username.empty() || !handle->password.empty())
                     {
-                        const std::string msg = status.message.empty() ? std::string("connection failed") : redact(status.message);
-                        sendEvent(env, handle->bridge, "CONNECT_ERROR", msg.c_str(), true, true);
+                        openvpn::ClientAPI::ProvideCreds creds;
+                        creds.username = handle->username;
+                        creds.password = handle->password;
+                        handle->username.clear();
+                        handle->password.clear();
+                        const auto cstat = client.provide_creds(creds);
+                        if (cstat.error)
+                        {
+                            creds_ok = false;
+                            const std::string msg = cstat.message.empty() ? std::string("credentials rejected") : redact(cstat.message);
+                            sendEvent(env, handle->bridge, "AUTH_FAILED", msg.c_str(), true, true);
+                        }
+                    }
+                    if (creds_ok)
+                    {
+                        const auto status = client.connect();
+                        if (status.error)
+                        {
+                            std::string msg = status.message.empty() ? client.lastDiag() : redact(status.message);
+                            if (msg.empty())
+                                msg = "connection failed";
+                            sendEvent(env, handle->bridge, "CONNECT_ERROR", msg.c_str(), true, true);
+                        }
                     }
                 }
             }

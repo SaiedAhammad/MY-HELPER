@@ -13,6 +13,7 @@ import java.net.InetAddress
 internal class OpenVpn3TunnelBridge(
     private val service: VpnService,
     private val onEvent: (name: String, info: String, error: Boolean, fatal: Boolean) -> Unit,
+    private val onLog: (line: String) -> Unit = {},
 ) {
     private var builder: VpnService.Builder? = null
     private var hasIpv4Addr = false
@@ -259,6 +260,7 @@ internal class OpenVpn3TunnelBridge(
         if (BuildConfig.DEBUG) {
             Log.i("MyHelperVpnEngineLog", line)
         }
+        onLog(line)
     }
 
     private companion object {

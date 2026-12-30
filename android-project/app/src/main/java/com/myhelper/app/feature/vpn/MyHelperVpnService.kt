@@ -31,6 +31,7 @@ class MyHelperVpnService : VpnService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val attemptSeq = AtomicLong(0L)
     private val eventTrail = java.util.Collections.synchronizedList(mutableListOf<String>())
+    private val diagTrail = java.util.Collections.synchronizedList(mutableListOf<String>())
 
     @Volatile
     private var activeAttemptId: Long = 0L
@@ -46,6 +47,12 @@ class MyHelperVpnService : VpnService() {
 
     @Volatile
     private var lastErrorReason: String? = null
+
+    @Volatile
+    private var lastNativeDiag: String? = null
+
+    @Volatile
+    private var reconnectCountInAttempt: Int = 0
 
     @Volatile
     private var pendingQueue: List<VpnServer> = emptyList()
@@ -147,7 +154,10 @@ class MyHelperVpnService : VpnService() {
         stopEngineOnly()
         hasConnectedInAttempt = false
         lastErrorReason = null
+        lastNativeDiag = null
+        reconnectCountInAttempt = 0
         eventTrail.clear()
+        diagTrail.clear()
         vpnPrefs.syncTunnelPolicy()
 
         if (!OpenVpn3Native.ensureLoaded()) {
@@ -193,18 +203,34 @@ class MyHelperVpnService : VpnService() {
         updateNotification("$statusLabel · ${server.name}", false)
 
         val normalized = OpenVpnProfileCompat.normalize(server.ovpnConfig)
-        val bridge = OpenVpn3TunnelBridge(this) { eventName, info, error, fatal ->
-            handleEngineEvent(attemptId, eventName, info, error, fatal, server)
-        }
+        val bridge = OpenVpn3TunnelBridge(
+            service = this,
+            onEvent = { eventName, info, error, fatal ->
+                handleEngineEvent(attemptId, eventName, info, error, fatal, server)
+            },
+            onLog = { line ->
+                if (attemptId == activeAttemptId && line.isNotBlank()) {
+                    val clean = line.trim().take(140)
+                    lastNativeDiag = clean
+                    synchronized(diagTrail) {
+                        if (diagTrail.size >= 5) {
+                            diagTrail.removeAt(0)
+                        }
+                        diagTrail.add(clean)
+                    }
+                }
+            }
+        )
 
+        val needsAuthDirective = VpnGateRepository.requiresCredentials(normalized)
         val usernameToUse = when {
             server.username.isNotBlank() -> server.username
-            server.id.startsWith("vg_") || server.id.startsWith("embed_") || normalized.contains("auth-user-pass") -> "vpn"
+            server.id.startsWith("vg_") || server.id.startsWith("embed_") || needsAuthDirective -> "vpn"
             else -> ""
         }
         val passwordToUse = when {
             server.password.isNotBlank() -> server.password
-            server.id.startsWith("vg_") || server.id.startsWith("embed_") || normalized.contains("auth-user-pass") -> "vpn"
+            server.id.startsWith("vg_") || server.id.startsWith("embed_") || needsAuthDirective -> "vpn"
             else -> ""
         }
 
@@ -356,6 +382,17 @@ class MyHelperVpnService : VpnService() {
                 }
             }
             else -> {
+                if (eventName == "RECONNECTING" && !hasConnectedInAttempt && queueIndex + 1 < pendingQueue.size) {
+                    reconnectCountInAttempt += 1
+                    if (reconnectCountInAttempt >= 2) {
+                        advanceOrFail(
+                            attemptId,
+                            lastNativeDiag ?: lastErrorReason ?: "Server handshake dropped — switching relay.",
+                            server
+                        )
+                        return
+                    }
+                }
                 val pretty = when (eventName) {
                     "RESOLVE" -> "Resolving server…"
                     "WAIT", "WAIT_PROXY" -> "Waiting for server…"
@@ -408,6 +445,10 @@ class MyHelperVpnService : VpnService() {
         if (hasConnectedInAttempt) {
             recordCurrentSession()
         }
+        val eventsPart = eventTrail.toList().joinToString(" > ")
+        val diagPart = synchronized(diagTrail) {
+            diagTrail.takeLast(2).joinToString(" ; ")
+        }.let { if (it.isNotBlank()) " | $it" else "" }
         updateState(
             VpnRuntimeState(
                 status = VpnStatus.ERROR,
@@ -415,7 +456,7 @@ class MyHelperVpnService : VpnService() {
                 activeCountryCode = countryCode,
                 activeIp = ip,
                 activeProtocol = protocol,
-                errorMessage = message + " [v" + com.myhelper.app.BuildConfig.VERSION_NAME + ": " + eventTrail.toList().joinToString(" > ") + "]"
+                errorMessage = "$message [v${com.myhelper.app.BuildConfig.VERSION_NAME}: $eventsPart$diagPart]"
             )
         )
         stopEngineOnly()
@@ -440,11 +481,11 @@ class MyHelperVpnService : VpnService() {
     }
 
     private fun formatVpnError(eventName: String, info: String, fallback: String?): String {
-        val detail = info.trim().take(120)
+        val detail = info.trim().ifBlank { lastNativeDiag.orEmpty() }.take(120)
         val suffix = if (detail.isNotEmpty()) " ($detail)" else ""
         return when (eventName) {
             "CONNECTION_TIMEOUT", "HANDSHAKE_TIMEOUT" ->
-                "Connection timed out — server did not respond. Try another server or tap Refresh."
+                "Connection timed out — server did not respond$suffix. Try another server or tap Refresh."
             "TUN_ERROR" ->
                 detail.ifBlank { "Failed to create Android VPN tunnel." }
             "TUN_SETUP_FAILED", "TUN_IFACE_CREATE", "TUN_IFACE_DISABLED" ->
