@@ -683,6 +683,7 @@ void runConnect(std::shared_ptr<EngineHandle> handle)
             handle->client = &client;
         }
 
+        psa_crypto_init();
         openvpn::ClientAPI::Config config;
         config.content = std::move(handle->profile);
         handle->profile.clear();
