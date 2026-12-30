@@ -107,7 +107,14 @@ object VpnGateRepository {
     suspend fun clearCacheAndFetchFresh(context: Context): Result<List<VpnServer>> = withContext(Dispatchers.IO) {
         runCatching { File(context.filesDir, LEGACY_CACHE_FILE).delete() }
         runCatching { File(context.filesDir, CACHE_FILE).delete() }
-        fetchLiveServers(context)
+        val res = fetchLiveServers(context)
+        if (res.isSuccess && res.getOrNull()?.isNotEmpty() == true) {
+            res
+        } else {
+            val fallback = VpnEmbeddedProfiles.getFallbackServers()
+            saveEncryptedServers(context, CACHE_FILE, fallback)
+            Result.success(fallback)
+        }
     }
 
     suspend fun fetchLiveServers(context: Context): Result<List<VpnServer>> = withContext(Dispatchers.IO) {
@@ -149,9 +156,15 @@ object VpnGateRepository {
             }
 
             val merged = (vpnBookServers + vpnGateServers).take(MAX_SERVERS + 15)
-            if (merged.isEmpty()) error("No public VPN servers available right now.")
-            saveEncryptedServers(context, CACHE_FILE, merged)
-            merged
+            val fallback = VpnEmbeddedProfiles.getFallbackServers()
+            val finalServers = if (merged.isEmpty()) {
+                fallback
+            } else {
+                val seenIps = merged.map { it.ip }.toSet()
+                merged + fallback.filter { it.ip !in seenIps }
+            }
+            saveEncryptedServers(context, CACHE_FILE, finalServers)
+            finalServers
         }
     }
 
@@ -254,7 +267,9 @@ object VpnGateRepository {
         // Delete legacy cache if present so old dead server lists never linger
         val legacy = File(context.filesDir, LEGACY_CACHE_FILE)
         if (legacy.exists()) runCatching { legacy.delete() }
-        return loadEncryptedServers(context, CACHE_FILE)
+        val loaded = loadEncryptedServers(context, CACHE_FILE)
+        if (loaded.isNotEmpty()) return loaded
+        return VpnEmbeddedProfiles.getFallbackServers()
     }
 
     fun loadImportedProfiles(context: Context): List<VpnServer> =
@@ -470,7 +485,6 @@ object VpnGateRepository {
             }.getOrNull() ?: continue
 
             if (!ovpn.contains("remote ") || !ovpn.contains("<ca>")) continue
-            if (Regex("^\\s*auth-user-pass\\b", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE)).containsMatchIn(ovpn)) continue
 
             val info = OpenVpnProfileCompat.extractEndpointInfo(ovpn)
             val speedMbps = (speedBps / 1_000_000L).toInt().coerceAtLeast(1)
@@ -488,7 +502,9 @@ object VpnGateRepository {
                     isImported = false,
                     protocol = info.protocol,
                     port = info.port,
-                    reachable = score >= 0
+                    reachable = score >= 0,
+                    username = "vpn",
+                    password = "vpn"
                 )
             )
         }

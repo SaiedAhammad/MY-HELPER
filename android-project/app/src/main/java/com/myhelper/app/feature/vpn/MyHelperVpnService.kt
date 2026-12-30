@@ -197,13 +197,24 @@ class MyHelperVpnService : VpnService() {
             handleEngineEvent(attemptId, eventName, info, error, fatal, server)
         }
 
+        val usernameToUse = when {
+            server.username.isNotBlank() -> server.username
+            server.id.startsWith("vg_") || server.id.startsWith("embed_") || normalized.contains("auth-user-pass") -> "vpn"
+            else -> ""
+        }
+        val passwordToUse = when {
+            server.password.isNotBlank() -> server.password
+            server.id.startsWith("vg_") || server.id.startsWith("embed_") || normalized.contains("auth-user-pass") -> "vpn"
+            else -> ""
+        }
+
         val handle = runCatching {
-            if (server.username.isNotBlank() || server.password.isNotBlank()) {
+            if (usernameToUse.isNotBlank() || passwordToUse.isNotBlank()) {
                 OpenVpn3Native.nativeCreateWithCreds(
                     bridge,
                     normalized.toByteArray(Charsets.UTF_8),
-                    server.username,
-                    server.password,
+                    usernameToUse,
+                    passwordToUse,
                     false
                 )
             } else {

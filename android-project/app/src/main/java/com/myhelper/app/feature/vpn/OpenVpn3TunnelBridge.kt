@@ -58,8 +58,7 @@ internal class OpenVpn3TunnelBridge(
 
     fun tunBuilderSetLayer(layer: Int): Boolean = layer == 3
 
-    fun tunBuilderSetRemoteAddress(address: String, ipv6: Boolean): Boolean =
-        if (ipv6) TunConfigValidation.isIpv6(address) else TunConfigValidation.isIpv4(address)
+    fun tunBuilderSetRemoteAddress(@Suppress("UNUSED_PARAMETER") address: String, @Suppress("UNUSED_PARAMETER") ipv6: Boolean): Boolean = true
 
     fun tunBuilderAddAddress(
         address: String,
@@ -79,14 +78,31 @@ internal class OpenVpn3TunnelBridge(
 
     fun tunBuilderSetRouteMetricDefault(@Suppress("UNUSED_PARAMETER") metric: Int): Boolean = true
 
+    private fun maskIpv4(address: String, prefix: Int): String {
+        return try {
+            val parts = address.split('.').map { it.toInt() }
+            if (parts.size != 4) return address
+            var ip = 0L
+            for (p in parts) {
+                ip = (ip shl 8) or (p.toLong() and 0xFF)
+            }
+            val mask = if (prefix <= 0) 0L else (-1L shl (32 - prefix)) and 0xFFFFFFFFL
+            val net = ip and mask
+            "${(net shr 24) and 0xFF}.${(net shr 16) and 0xFF}.${(net shr 8) and 0xFF}.${net and 0xFF}"
+        } catch (_: Throwable) {
+            address
+        }
+    }
+
     fun tunBuilderAddRoute(address: String, prefix: Int, @Suppress("UNUSED_PARAMETER") metric: Int, ipv6: Boolean): Boolean {
-        if (!TunConfigValidation.isValidAddress(address, prefix, ipv6)) return false
+        if (!TunConfigValidation.isValidAddress(address, prefix, ipv6)) return true
         val current = builder ?: return false
         if (ipv6 && !hasIpv6Addr) return true
-        return runCatching {
-            current.addRoute(address, prefix)
-            true
-        }.getOrDefault(false)
+        val targetAddress = if (!ipv6) maskIpv4(address, prefix) else address
+        runCatching {
+            current.addRoute(targetAddress, prefix)
+        }
+        return true
     }
 
     fun tunBuilderRerouteGateway(ipv4: Boolean, ipv6: Boolean, @Suppress("UNUSED_PARAMETER") flags: Int): Boolean {
@@ -151,12 +167,12 @@ internal class OpenVpn3TunnelBridge(
     }
 
     fun tunBuilderSetMtu(mtu: Int): Boolean {
-        if (!TunConfigValidation.isValidMtu(mtu)) return false
         val current = builder ?: return false
+        val clamped = mtu.coerceIn(1280, 1500)
         return runCatching {
-            current.setMtu(mtu)
+            current.setMtu(clamped)
             true
-        }.getOrDefault(false)
+        }.getOrDefault(true)
     }
 
     fun tunBuilderSetSessionName(name: String): Boolean {

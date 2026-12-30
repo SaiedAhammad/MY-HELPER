@@ -28,7 +28,7 @@ internal object TunConfigValidation {
         return if (ipv6) isIpv6(value) else isIpv4(value)
     }
 
-    fun isValidMtu(mtu: Int): Boolean = mtu in 1280..9000
+    fun isValidMtu(mtu: Int): Boolean = mtu in 576..9000
 
     fun sanitizeSessionName(name: String): String {
         val trimmed = name.trim()

@@ -304,7 +304,7 @@ fun VpnScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (liveServers.isEmpty() || liveServers.none { it.id.startsWith("vb_") }) {
+        if (liveServers.isEmpty()) {
             refreshServers()
         }
     }
