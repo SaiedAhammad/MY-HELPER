@@ -277,4 +277,10 @@
     <string name="tool_pdf_tools_desc">ছবি → PDF, মার্জ ও কমপ্রেস</string>
     <string name="tool_image_resizer">ইমেজ রিসাইজার</string>
     <string name="tool_image_resizer_desc">ছবির সাইজ ও কোয়ালিটি কমান/বদলাতে</string>
+    <string name="tool_locker">প্রাইভেট লকার</string>
+    <string name="tool_locker_desc">পাসওয়ার্ডসহ ছবি, ভিডিও, অডিও ও ফাইল</string>
+    <string name="tool_voice_recorder">ভয়েস রেকর্ডার</string>
+    <string name="tool_voice_recorder_desc">ক্লিয়ার অডিও রেকর্ড, বিরতি ও প্লেব্যাক</string>
+    <string name="tool_zip_tools">জিপ / আনজিপ</string>
+    <string name="tool_zip_tools_desc">পাসওয়ার্ডযুক্ত ZIP আনজিপ ও তৈরি</string>
 </resources>

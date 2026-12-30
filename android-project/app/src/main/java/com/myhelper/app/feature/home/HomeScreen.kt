@@ -26,8 +26,11 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Settings
@@ -61,11 +64,14 @@ import com.myhelper.app.feature.myapps.MyAppsSection
 import com.myhelper.app.feature.tools.AnalyzeDocsToolContent
 import com.myhelper.app.feature.tools.ImageResizerToolContent
 import com.myhelper.app.feature.tools.LiveTranslatorToolContent
+import com.myhelper.app.feature.tools.LockerToolContent
 import com.myhelper.app.feature.tools.PdfToolsContent
 import com.myhelper.app.feature.tools.PictureTranslatorToolContent
 import com.myhelper.app.feature.tools.ProEnglishToolContent
 import com.myhelper.app.feature.tools.ScreenTranslatorToolContent
 import com.myhelper.app.feature.tools.TextTranslatorToolContent
+import com.myhelper.app.feature.tools.VoiceRecorderToolContent
+import com.myhelper.app.feature.tools.ZipToolContent
 import com.myhelper.app.ui.components.AnimatedRobotBadge
 
 private enum class HomeToolSubView {
@@ -75,6 +81,9 @@ private enum class HomeToolSubView {
     PictureTranslator,
     ProEnglish,
     ScreenTranslator,
+    Locker,
+    VoiceRecorder,
+    ZipTools,
     PdfTools,
     ImageResizer,
     AnalyzeDocs
@@ -103,6 +112,9 @@ fun HomeScreen(
             HomeToolSubView.PictureTranslator -> R.string.tool_picture_translator
             HomeToolSubView.ProEnglish -> R.string.tool_pro_english
             HomeToolSubView.ScreenTranslator -> R.string.tool_screen_translator
+            HomeToolSubView.Locker -> R.string.tool_locker
+            HomeToolSubView.VoiceRecorder -> R.string.tool_voice_recorder
+            HomeToolSubView.ZipTools -> R.string.tool_zip_tools
             HomeToolSubView.PdfTools -> R.string.tool_pdf_tools
             HomeToolSubView.ImageResizer -> R.string.tool_image_resizer
             HomeToolSubView.AnalyzeDocs -> R.string.tool_analyze_docs
@@ -192,6 +204,9 @@ fun HomeScreen(
                 HomeToolSubView.PictureTranslator -> PictureTranslatorToolContent()
                 HomeToolSubView.ProEnglish -> ProEnglishToolContent()
                 HomeToolSubView.ScreenTranslator -> ScreenTranslatorToolContent()
+                HomeToolSubView.Locker -> LockerToolContent()
+                HomeToolSubView.VoiceRecorder -> VoiceRecorderToolContent()
+                HomeToolSubView.ZipTools -> ZipToolContent()
                 HomeToolSubView.PdfTools -> PdfToolsContent()
                 HomeToolSubView.ImageResizer -> ImageResizerToolContent()
                 HomeToolSubView.AnalyzeDocs -> AnalyzeDocsToolContent()
@@ -416,6 +431,47 @@ fun HomeScreen(
                     badge = if (webApps.isNotEmpty()) webApps.size.toString() else null,
                     onClick = { subViewName = HomeToolSubView.MyApps.name }
                 )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CompactToolCard(
+                    modifier = Modifier.weight(1f),
+                    title = stringResource(R.string.tool_locker),
+                    subtitle = stringResource(R.string.tool_locker_desc),
+                    icon = Icons.Rounded.Lock,
+                    gradStart = Color(0xFFF59E0B),
+                    gradEnd = Color(0xFFB91C1C),
+                    badge = null,
+                    onClick = { subViewName = HomeToolSubView.Locker.name }
+                )
+                CompactToolCard(
+                    modifier = Modifier.weight(1f),
+                    title = stringResource(R.string.tool_voice_recorder),
+                    subtitle = stringResource(R.string.tool_voice_recorder_desc),
+                    icon = Icons.Rounded.Mic,
+                    gradStart = Color(0xFFFB7185),
+                    gradEnd = Color(0xFFE11D48),
+                    badge = null,
+                    onClick = { subViewName = HomeToolSubView.VoiceRecorder.name }
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CompactToolCard(
+                    modifier = Modifier.weight(1f),
+                    title = stringResource(R.string.tool_zip_tools),
+                    subtitle = stringResource(R.string.tool_zip_tools_desc),
+                    icon = Icons.Rounded.FolderZip,
+                    gradStart = Color(0xFFA78BFA),
+                    gradEnd = Color(0xFF4F46E5),
+                    badge = null,
+                    onClick = { subViewName = HomeToolSubView.ZipTools.name }
+                )
+                Spacer(modifier = Modifier.weight(1f))
             }
         }
 

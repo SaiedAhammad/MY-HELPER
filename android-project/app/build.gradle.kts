@@ -126,4 +126,7 @@ dependencies {
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
     implementation("com.google.mlkit:text-recognition-korean:16.0.1")
+
+    // ZIP & password-protected archive extraction/creation (ZipCrypto + AES-128/256)
+    implementation("net.lingala.zip4j:zip4j:2.11.5")
 }

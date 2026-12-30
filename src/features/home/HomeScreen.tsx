@@ -6,10 +6,13 @@ import {
   Calculator,
   FileStack,
   FileText,
+  FolderArchive,
   Image as ImageIcon,
   Languages,
   LayoutGrid,
+  Lock,
   Menu,
+  Mic,
   Minimize2,
   RefreshCw,
   Settings,
@@ -27,6 +30,9 @@ import { TextTranslatorPanel } from '../tools/TextTranslatorPanel';
 import { CalculatorPanel } from '../tools/CalculatorPanel';
 import { PdfToolsPanel } from '../tools/PdfToolsPanel';
 import { ImageResizerPanel } from '../tools/ImageResizerPanel';
+import { LockerPanel } from '../tools/LockerPanel';
+import { VoiceRecorderPanel } from '../tools/VoiceRecorderPanel';
+import { ZipToolPanel } from '../tools/ZipToolPanel';
 
 type HomeToolSubView =
   | null
@@ -38,7 +44,10 @@ type HomeToolSubView =
   | 'proenglish'
   | 'calculator'
   | 'pdf'
-  | 'imageresizer';
+  | 'imageresizer'
+  | 'locker'
+  | 'recorder'
+  | 'zip';
 
 const VALID_SUB_VIEWS = [
   'myapps',
@@ -50,6 +59,9 @@ const VALID_SUB_VIEWS = [
   'calculator',
   'pdf',
   'imageresizer',
+  'locker',
+  'recorder',
+  'zip',
 ];
 
 interface HomeScreenProps {
@@ -138,9 +150,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     ? isBangla
                       ? 'ইমেজ রিসাইজার'
                       : 'Image Resizer'
-                    : isBangla
-                      ? 'প্রফেশনাল ইংলিশ'
-                      : 'Professional English';
+                    : subView === 'locker'
+                      ? isBangla
+                        ? 'প্রাইভেট লকার'
+                        : 'Private Locker'
+                      : subView === 'recorder'
+                        ? isBangla
+                          ? 'ভয়েস রেকর্ডার'
+                          : 'Voice Recorder'
+                        : subView === 'zip'
+                          ? isBangla
+                            ? 'জিপ ও আনজিপ'
+                            : 'ZIP & Unzip'
+                          : isBangla
+                            ? 'প্রফেশনাল ইংলিশ'
+                            : 'Professional English';
 
     return (
       <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-36 animate-page-enter">
@@ -209,6 +233,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {subView === 'imageresizer' && (
           <ImageResizerPanel isBangla={isBangla} onShowToast={onShowToast} />
         )}
+
+        {subView === 'locker' && (
+          <LockerPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+
+        {subView === 'recorder' && (
+          <VoiceRecorderPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
+
+        {subView === 'zip' && (
+          <ZipToolPanel isBangla={isBangla} onShowToast={onShowToast} />
+        )}
       </div>
     );
   }
@@ -257,6 +293,42 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       gradEnd: '#4F46E5',
       glow: 'rgba(56, 189, 248, 0.42)',
       onClick: () => setSubView('picture'),
+    },
+    {
+      id: 'locker' as const,
+      title: isBangla ? 'প্রাইভেট লকার' : 'Private Locker',
+      desc: isBangla
+        ? 'পাসওয়ার্ডসহ ছবি, ভিডিও, অডিও ও ফাইল'
+        : 'Password vault with categories',
+      icon: Lock,
+      gradStart: '#F59E0B',
+      gradEnd: '#B91C1C',
+      glow: 'rgba(185, 28, 28, 0.44)',
+      onClick: () => setSubView('locker'),
+    },
+    {
+      id: 'recorder' as const,
+      title: isBangla ? 'ভয়েস রেকর্ডার' : 'Voice Recorder',
+      desc: isBangla
+        ? 'ক্লিয়ার অডিও রেকর্ড ও প্লেব্যাক'
+        : 'Record, pause & play audio clips',
+      icon: Mic,
+      gradStart: '#FB7185',
+      gradEnd: '#E11D48',
+      glow: 'rgba(225, 29, 72, 0.44)',
+      onClick: () => setSubView('recorder'),
+    },
+    {
+      id: 'zip' as const,
+      title: isBangla ? 'জিপ / আনজিপ' : 'ZIP & Unzip',
+      desc: isBangla
+        ? 'পাসওয়ার্ডযুক্ত ZIP আনজিপ ও তৈরি'
+        : 'Unzip password archives & pack',
+      icon: FolderArchive,
+      gradStart: '#A78BFA',
+      gradEnd: '#4F46E5',
+      glow: 'rgba(79, 70, 229, 0.44)',
+      onClick: () => setSubView('zip'),
     },
     {
       id: 'pdf' as const,

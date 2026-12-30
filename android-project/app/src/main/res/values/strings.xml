@@ -277,4 +277,10 @@
     <string name="tool_pdf_tools_desc">Image to PDF, merge &amp; compress</string>
     <string name="tool_image_resizer">Image Resizer</string>
     <string name="tool_image_resizer_desc">Resize &amp; compress JPG, WebP, PNG</string>
+    <string name="tool_locker">Private Locker</string>
+    <string name="tool_locker_desc">Password vault for files, video, photo &amp; audio</string>
+    <string name="tool_voice_recorder">Voice Recorder</string>
+    <string name="tool_voice_recorder_desc">Clear audio record, pause &amp; playback</string>
+    <string name="tool_zip_tools">ZIP &amp; Unzip</string>
+    <string name="tool_zip_tools_desc">Extract password ZIPs &amp; create archives</string>
 </resources>
