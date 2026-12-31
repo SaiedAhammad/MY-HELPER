@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,11 +20,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
@@ -41,10 +43,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,6 +78,26 @@ import java.util.concurrent.TimeUnit
 
 private enum class DictMode { EN_BN, AR_BN, BN_BN }
 
+private data class DictCatDef(val id: String, val bn: String, val en: String)
+
+private val DICT_CATEGORIES = listOf(
+    DictCatDef("all", "সব", "All"),
+    DictCatDef("military", "সামরিক ও নিরাপত্তা", "Military"),
+    DictCatDef("work", "কাজ ও অফিস", "Work"),
+    DictCatDef("personal", "ব্যক্তিগত ও দৈনন্দিন", "Personal"),
+    DictCatDef("travel", "ভ্রমণ ও যাতায়াত", "Travel"),
+    DictCatDef("medical", "চিকিৎসা ও স্বাস্থ্য", "Medical"),
+    DictCatDef("food", "খাবার ও বাজার", "Food"),
+    DictCatDef("time", "সময় ও সংখ্যা", "Time"),
+    DictCatDef("religion", "সালাম ও ধর্মীয়", "Religion"),
+    DictCatDef("general", "সাধারণ", "General")
+)
+
+private fun dictCategoryLabel(catId: String, isBn: Boolean): String {
+    val d = DICT_CATEGORIES.firstOrNull { it.id == catId } ?: return catId
+    return if (isBn) d.bn else d.en
+}
+
 private data class DictItem(
     val id: String,
     val mode: DictMode,
@@ -82,7 +106,8 @@ private data class DictItem(
     val posOrType: String,
     val meaning: String,
     val extra: String,
-    val example: String
+    val example: String,
+    val category: String = "general"
 )
 
 private object DictionaryRepository {
@@ -101,14 +126,15 @@ private object DictionaryRepository {
                 val w = o.optString("w")
                 add(
                     DictItem(
-                        id = "en:$w",
+                        id = "en:$i:$w",
                         mode = DictMode.EN_BN,
                         headword = w,
                         subhead = o.optString("pr"),
                         posOrType = o.optString("pos"),
                         meaning = o.optString("bn"),
                         extra = "",
-                        example = o.optString("ex")
+                        example = o.optString("ex"),
+                        category = o.optString("cat", "general").ifBlank { "general" }
                     )
                 )
             }
@@ -120,14 +146,15 @@ private object DictionaryRepository {
                 val ar = o.optString("ar")
                 add(
                     DictItem(
-                        id = "ar:$ar",
+                        id = "ar:$i:$ar",
                         mode = DictMode.AR_BN,
                         headword = ar,
                         subhead = o.optString("tr"),
                         posOrType = o.optString("pos"),
                         meaning = o.optString("bn"),
                         extra = "",
-                        example = o.optString("ex")
+                        example = o.optString("ex"),
+                        category = o.optString("cat", "general").ifBlank { "general" }
                     )
                 )
             }
@@ -139,14 +166,15 @@ private object DictionaryRepository {
                 val w = o.optString("w")
                 add(
                     DictItem(
-                        id = "bn:$w",
+                        id = "bn:$i:$w",
                         mode = DictMode.BN_BN,
                         headword = w,
                         subhead = "",
                         posOrType = o.optString("type"),
                         meaning = o.optString("m"),
                         extra = o.optString("syn"),
-                        example = o.optString("ex")
+                        example = o.optString("ex"),
+                        category = o.optString("cat", "general").ifBlank { "general" }
                     )
                 )
             }
@@ -280,6 +308,8 @@ fun DictionaryToolContent() {
     val scope = rememberCoroutineScope()
 
     var mode by remember { mutableStateOf(DictMode.EN_BN) }
+    var selectedCategory by remember { mutableStateOf("all") }
+    var visibleLimit by remember { mutableIntStateOf(150) }
     var query by remember { mutableStateOf("") }
     var showFavOnly by remember { mutableStateOf(false) }
     var favIds by remember { mutableStateOf(loadDictFavs(context)) }
@@ -337,35 +367,47 @@ fun DictionaryToolContent() {
         }
     }
 
-    val results = remember(activeList, query, showFavOnly, favIds) {
+    val categoryCounts = remember(activeList) {
+        val m = mutableMapOf<String, Int>()
+        m["all"] = activeList.size
+        activeList.forEach { item -> m[item.category] = (m[item.category] ?: 0) + 1 }
+        m
+    }
+
+    val allFiltered = remember(activeList, selectedCategory, query, showFavOnly, favIds) {
         val q = query.trim().lowercase()
-        val base = if (showFavOnly) activeList.filter { it.id in favIds } else activeList
-        if (q.isEmpty()) base.take(40)
+        var base = if (showFavOnly) activeList.filter { it.id in favIds } else activeList
+        if (selectedCategory != "all") {
+            base = base.filter { it.category == selectedCategory }
+        }
+        if (q.isEmpty()) base
         else {
             base.filter { item ->
                 item.headword.lowercase().contains(q) ||
                     item.subhead.lowercase().contains(q) ||
                     item.meaning.lowercase().contains(q) ||
                     item.extra.lowercase().contains(q) ||
-                    item.posOrType.lowercase().contains(q)
+                    item.posOrType.lowercase().contains(q) ||
+                    item.category.lowercase().contains(q)
             }.sortedWith(
                 compareByDescending<DictItem> {
                     it.headword.lowercase() == q
                 }.thenByDescending {
                     it.headword.lowercase().startsWith(q)
                 }
-            ).take(50)
+            )
         }
     }
 
+    val displayed = remember(allFiltered, visibleLimit) {
+        allFiltered.take(visibleLimit)
+    }
+
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 148.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 3 Dictionary Modes
+        // 3 Dictionary Modes + Live Counts
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -374,30 +416,55 @@ fun DictionaryToolContent() {
         ) {
             FilterChip(
                 selected = mode == DictMode.EN_BN,
-                onClick = { mode = DictMode.EN_BN; onlineItem = null },
-                label = { Text("English ↔ বাংলা", fontSize = 12.sp) }
+                onClick = { mode = DictMode.EN_BN; selectedCategory = "all"; visibleLimit = 150; onlineItem = null },
+                label = { Text("English (${dataset?.first?.size ?: 0})", fontSize = 12.sp) }
             )
             FilterChip(
                 selected = mode == DictMode.AR_BN,
-                onClick = { mode = DictMode.AR_BN; onlineItem = null },
-                label = { Text("العربية ↔ বাংলা", fontSize = 12.sp) }
+                onClick = { mode = DictMode.AR_BN; selectedCategory = "all"; visibleLimit = 150; onlineItem = null },
+                label = { Text("العربية (${dataset?.second?.size ?: 0})", fontSize = 12.sp) }
             )
             FilterChip(
                 selected = mode == DictMode.BN_BN,
-                onClick = { mode = DictMode.BN_BN; onlineItem = null },
-                label = { Text(if (isBn) "বাংলা ও ব্যাকরণ" else "Bangla Lexicon", fontSize = 12.sp) }
+                onClick = { mode = DictMode.BN_BN; selectedCategory = "all"; visibleLimit = 150; onlineItem = null },
+                label = { Text(if (isBn) "বাংলা (${dataset?.third?.size ?: 0})" else "Bangla (${dataset?.third?.size ?: 0})", fontSize = 12.sp) }
             )
             FilterChip(
                 selected = showFavOnly,
-                onClick = { showFavOnly = !showFavOnly },
+                onClick = { showFavOnly = !showFavOnly; visibleLimit = 150 },
                 label = { Text(if (isBn) "সংরক্ষিত (${favIds.size})" else "Saved (${favIds.size})", fontSize = 12.sp) }
             )
+        }
+
+        // Category Filter Chips (Personal, Work, Military, Travel, Medical, Food, Time, Religion)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            DICT_CATEGORIES.forEach { cat ->
+                val count = categoryCounts[cat.id] ?: 0
+                if (cat.id == "all" || count > 0) {
+                    FilterChip(
+                        selected = selectedCategory == cat.id,
+                        onClick = { selectedCategory = cat.id; visibleLimit = 150 },
+                        label = {
+                            Text(
+                                text = "${if (isBn) cat.bn else cat.en} ($count)",
+                                fontSize = 11.sp
+                            )
+                        }
+                    )
+                }
+            }
         }
 
         OutlinedTextField(
             value = query,
             onValueChange = {
                 query = it
+                visibleLimit = 150
                 onlineItem = null
             },
             placeholder = {
@@ -445,23 +512,6 @@ fun DictionaryToolContent() {
             }
         }
 
-        onlineItem?.let { net ->
-            DictionaryCard(
-                item = net,
-                isBn = isBn,
-                isFav = false,
-                showFavToggle = false,
-                isOnline = true,
-                onSpeak = { speakWord(net) },
-                onCopy = {
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("Dictionary", "${net.headword}: ${net.meaning}"))
-                    Toast.makeText(context, if (isBn) "কপি হয়েছে" else "Copied", Toast.LENGTH_SHORT).show()
-                },
-                onToggleFav = {}
-            )
-        }
-
         if (dataset == null) {
             Row(
                 modifier = Modifier.padding(16.dp),
@@ -472,43 +522,101 @@ fun DictionaryToolContent() {
                 Text(if (isBn) "অভিধান লোড হচ্ছে..." else "Loading dictionary...")
             }
         } else {
-            Text(
-                text = if (query.isBlank()) {
-                    when (mode) {
-                        DictMode.EN_BN -> if (isBn) "অফলাইন ইংরেজি-বাংলা শব্দভাণ্ডার (${activeList.size}+)" else "Offline EN-BN Core (${activeList.size}+)"
-                        DictMode.AR_BN -> if (isBn) "অফলাইন আলিম/আরবি-বাংলা শব্দভাণ্ডার (${activeList.size}+)" else "Offline AR-BN Core (${activeList.size}+)"
-                        DictMode.BN_BN -> if (isBn) "বাংলা অভিধান ও ব্যাকরণ (${activeList.size}+)" else "Bangla Lexicon & Grammar (${activeList.size}+)"
-                    }
-                } else {
-                    if (isBn) "${results.size}টি ফলাফল" else "${results.size} results"
-                },
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            results.forEach { item ->
-                val isFav = item.id in favIds
-                DictionaryCard(
-                    item = item,
-                    isBn = isBn,
-                    isFav = isFav,
-                    showFavToggle = true,
-                    isOnline = false,
-                    onSpeak = { speakWord(item) },
-                    onCopy = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("Dictionary", "${item.headword} — ${item.meaning}"))
-                        Toast.makeText(context, if (isBn) "কপি হয়েছে" else "Copied", Toast.LENGTH_SHORT).show()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isBn) {
+                        "মোট ${allFiltered.size}টি শব্দ · দেখানো হচ্ছে ${displayed.size}টি"
+                    } else {
+                        "Showing ${displayed.size} of ${allFiltered.size} words"
                     },
-                    onToggleFav = {
-                        val next = favIds.toMutableSet().apply {
-                            if (isFav) remove(item.id) else add(item.id)
-                        }
-                        favIds = next
-                        saveDictFavs(context, next)
-                    }
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (displayed.size < allFiltered.size) {
+                    TextButton(
+                        onClick = { visibleLimit = allFiltered.size },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = if (isBn) "সব দেখুন (${allFiltered.size})" else "Show all",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(bottom = 120.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                onlineItem?.let { net ->
+                    item(key = net.id) {
+                        DictionaryCard(
+                            item = net,
+                            isBn = isBn,
+                            isFav = false,
+                            showFavToggle = false,
+                            isOnline = true,
+                            onSpeak = { speakWord(net) },
+                            onCopy = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("Dictionary", "${net.headword}: ${net.meaning}"))
+                                Toast.makeText(context, if (isBn) "কপি হয়েছে" else "Copied", Toast.LENGTH_SHORT).show()
+                            },
+                            onToggleFav = {}
+                        )
+                    }
+                }
+
+                items(displayed, key = { it.id }) { item ->
+                    val isFav = item.id in favIds
+                    DictionaryCard(
+                        item = item,
+                        isBn = isBn,
+                        isFav = isFav,
+                        showFavToggle = true,
+                        isOnline = false,
+                        onSpeak = { speakWord(item) },
+                        onCopy = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Dictionary", "${item.headword} — ${item.meaning}"))
+                            Toast.makeText(context, if (isBn) "কপি হয়েছে" else "Copied", Toast.LENGTH_SHORT).show()
+                        },
+                        onToggleFav = {
+                            val next = favIds.toMutableSet().apply {
+                                if (isFav) remove(item.id) else add(item.id)
+                            }
+                            favIds = next
+                            saveDictFavs(context, next)
+                        }
+                    )
+                }
+
+                if (displayed.size < allFiltered.size) {
+                    item(key = "load_more") {
+                        OutlinedButton(
+                            onClick = { visibleLimit += 200 },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            val remaining = allFiltered.size - displayed.size
+                            Text(
+                                text = if (isBn) "আরও শব্দ দেখুন (বাকি $remaining টি)" else "Load more ($remaining left)",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -553,9 +661,13 @@ private fun DictionaryCard(
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                if (item.subhead.isNotBlank() || item.posOrType.isNotBlank()) {
+                if (item.subhead.isNotBlank() || item.posOrType.isNotBlank() || item.category.isNotBlank()) {
                     Text(
-                        text = listOf(item.subhead, item.posOrType).filter { it.isNotBlank() }.joinToString(" · "),
+                        text = listOf(
+                            item.subhead,
+                            item.posOrType,
+                            if (!isOnline && item.category != "general") dictCategoryLabel(item.category, isBn) else ""
+                        ).filter { it.isNotBlank() }.joinToString(" · "),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold

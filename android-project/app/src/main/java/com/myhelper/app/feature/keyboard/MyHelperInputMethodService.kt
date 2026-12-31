@@ -5,21 +5,23 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.Rect
 import android.graphics.Typeface
-import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.inputmethodservice.InputMethodService
+import android.os.SystemClock
 import android.media.AudioManager
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
-import android.text.InputType
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
@@ -27,11 +29,10 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
-import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
@@ -40,16 +41,19 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import com.myhelper.app.MainActivity
 import org.json.JSONArray
 import java.io.File
-import java.io.FileOutputStream
 import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
@@ -57,74 +61,67 @@ import java.net.URLEncoder
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
-private enum class KbdPage {
-    ALPHA,
-    SYMBOLS_1,
-    SYMBOLS_2,
-    NUMPAD
-}
+private enum class KbdPage { ALPHA, SYMBOLS_1, SYMBOLS_2, NUMPAD }
 
 private enum class KbdPanel {
     KEYS,
     MORE_TOOLS,
     EMOJI,
     EMOJI_KITCHEN,
-    STICKERS,
     GIF,
+    STICKERS,
     CLIPBOARD,
     TEXT_EDIT,
     TRANSLATE,
-    SEARCH,
-    THEME_PICKER
+    RESIZE,
+    THEMES
 }
 
 class MyHelperInputMethodService : InputMethodService() {
     private lateinit var prefs: KeyboardPrefs
     private lateinit var dictEngine: KeyboardDictionaryEngine
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val ioExec = Executors.newCachedThreadPool()
 
     private var rootFrame: FrameLayout? = null
-    private var shellContainer: LinearLayout? = null
-    private var floatingHandle: TextView? = null
-    private var bodyContainer: LinearLayout? = null
+    private var floatingCardView: View? = null
     private var toolbarContainer: LinearLayout? = null
-    private var keyPopup: PopupWindow? = null
-    private var longPressPopup: PopupWindow? = null
+    private var contentContainer: FrameLayout? = null
 
     private var page: KbdPage = KbdPage.ALPHA
     private var panel: KbdPanel = KbdPanel.KEYS
-    private var shifted: Boolean = false
-    private var capsLock: Boolean = false
-    private var lastShiftTapMs: Long = 0L
-    private var lastAppliedPrefsVersion: Int = -1
-    private var statusToastText: String? = null
-    private var clearStatusRunnable: Runnable? = null
-
-    private var emojiCategoryIndex: Int = 0
-    private var emojiSearchQuery: String = ""
-    private var kitchenLeft: String = "😀"
-    private var kitchenRight: String = "❤️"
-    private var kitchenPreviewBitmap: android.graphics.Bitmap? = null
+    private var shifted = false
+    private var capsLock = false
+    private var selectMode = false
+    private var emojiCategoryIndex = 0
+    private var kitchenFirst = "😀"
+    private var kitchenSecond = "❤️"
     private var kitchenPreviewFile: File? = null
-    private var selectingActive: Boolean = false
-    private var currentWordCache: String = ""
-    private var translateOutput: String = ""
-    private var translateInputText: String = ""
-    private var searchInputText: String = ""
-    private var gifQueryText: String = ""
+    private var kitchenLoading = false
+    private var translatePreview = ""
+    private var translateInputText = ""
+    private var lastAppliedPrefsVersion = -1
+    private var keyPopupWindow: PopupWindow? = null
+    private var optionPopupWindow: PopupWindow? = null
+    private var optionOptionViews: List<TextView> = emptyList()
+    private var optionValues: List<String> = emptyList()
+    private var optionShortcut: KeyAction? = null
+    private var optionSelectedIdx = -1
+    private var optionOriginX = 0f
 
-    private var clipboardManager: ClipboardManager? = null
+    private var spaceDownX = 0f
+    private var spaceLastCursorX = 0f
+    private var spaceSwipingCursor = false
+    private var backspaceRepeatRunnable: Runnable? = null
+
+    private var currentImeAction: Int = EditorInfo.IME_ACTION_DONE
+    private var lastNavBarBottomPx: Int = 0
+
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
         runCatching {
-            val clip = clipboardManager?.primaryClip
-            val txt = clip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
-            if (txt.isNotBlank()) {
-                prefs.addClipboardItem(txt)
-                if (panel == KbdPanel.CLIPBOARD) {
-                    renderCurrentView()
-                }
-            }
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val txt = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+            if (txt.isNotBlank()) prefs.addClipboardItem(txt)
         }
     }
 
@@ -133,563 +130,518 @@ class MyHelperInputMethodService : InputMethodService() {
         instanceRef = WeakReference(this)
         prefs = KeyboardPrefs(this)
         dictEngine = KeyboardDictionaryEngine(this, prefs)
-        clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        runCatching { clipboardManager?.addPrimaryClipChangedListener(clipListener) }
+        dictEngine.preload()
+        runCatching {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.addPrimaryClipChangedListener(clipListener)
+        }
     }
 
     override fun onDestroy() {
-        if (instanceRef?.get() === this) {
-            instanceRef = null
+        cancelRepeat()
+        dismissKeyPopup()
+        dismissOptionPopup()
+        runCatching {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.removePrimaryClipChangedListener(clipListener)
         }
-        runCatching { clipboardManager?.removePrimaryClipChangedListener(clipListener) }
-        dismissPopups()
-        ioExecutor.shutdownNow()
+        ioExec.shutdownNow()
+        if (instanceRef?.get() === this) instanceRef = null
         super.onDestroy()
     }
 
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
     override fun onCreateInputView(): View {
-        val frame = FrameLayout(this).apply {
+        lastAppliedPrefsVersion = prefs.versionBump
+        val root = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
+            clipChildren = false
+            clipToPadding = false
             setBackgroundColor(Color.TRANSPARENT)
         }
-        rootFrame = frame
-        lastAppliedPrefsVersion = prefs.versionBump
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            if (nav != lastNavBarBottomPx) {
+                lastNavBarBottomPx = nav
+                if (prefs.layoutMode != KeyboardLayoutMode.FLOATING) {
+                    rebuildShell()
+                }
+            }
+            insets
+        }
+        rootFrame = root
         rebuildShell()
-        return frame
+        return root
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        instanceRef = WeakReference(this)
+        currentImeAction = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
         if (prefs.versionBump != lastAppliedPrefsVersion) {
             lastAppliedPrefsVersion = prefs.versionBump
             dictEngine.refreshLearned()
         }
-        val inputClass = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
-        page = if (inputClass == InputType.TYPE_CLASS_NUMBER || inputClass == InputType.TYPE_CLASS_PHONE) {
-            KbdPage.NUMPAD
-        } else {
-            KbdPage.ALPHA
+        val inputType = info?.inputType ?: 0
+        if ((inputType and android.text.InputType.TYPE_MASK_CLASS) == android.text.InputType.TYPE_CLASS_NUMBER ||
+            (inputType and android.text.InputType.TYPE_MASK_CLASS) == android.text.InputType.TYPE_CLASS_PHONE
+        ) {
+            page = KbdPage.NUMPAD
+        } else if (!restarting) {
+            page = KbdPage.ALPHA
         }
         panel = KbdPanel.KEYS
-        shifted = false
-        capsLock = false
-        selectingActive = false
-        updateCurrentWordFromCursor()
+        selectMode = false
         rebuildShell()
+        flushPendingVoiceText()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        dismissPopups()
+        cancelRepeat()
+        dismissKeyPopup()
+        dismissOptionPopup()
         super.onFinishInputView(finishingInput)
     }
 
+    /**
+     * Critical fix for Floating Keyboard clipping & touch passthrough:
+     * In FLOATING mode, the IME window spans the full screen transparently so the floating
+     * card can be dragged anywhere from bottom to very top without ever disappearing, while
+     * touches outside the card pass straight through to the underlying app.
+     */
     override fun onComputeInsets(outInsets: Insets) {
-        super.onComputeInsets(outInsets)
-        val shell = shellContainer ?: return
-        val mode = prefs.layoutMode
-        if (mode == KeyboardLayoutMode.FLOATING) {
+        val root = rootFrame
+        if (prefs.layoutMode == KeyboardLayoutMode.FLOATING && root != null && floatingCardView != null) {
+            val card = floatingCardView!!
+            val winLoc = IntArray(2)
+            card.getLocationInWindow(winLoc)
+            val rect = Rect(
+                winLoc[0],
+                winLoc[1],
+                winLoc[0] + card.width,
+                winLoc[1] + card.height
+            )
+            outInsets.contentTopInsets = root.height
+            outInsets.visibleTopInsets = root.height
             outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
-            val loc = IntArray(2)
-            shell.getLocationInWindow(loc)
-            val left = loc[0]
-            val top = loc[1]
-            val right = left + shell.width
-            val handleExtra = floatingHandle?.height ?: 0
-            val bottom = top + shell.height + handleExtra
-            outInsets.touchableRegion.set(left, top, right, bottom)
-            outInsets.contentTopInsets = rootFrame?.height ?: 0
-            outInsets.visibleTopInsets = rootFrame?.height ?: 0
+            outInsets.touchableRegion.set(rect)
+            return
         }
+        super.onComputeInsets(outInsets)
+    }
+
+    private fun flushPendingVoiceText() {
+        val text = pendingVoiceText ?: return
+        val ic = currentInputConnection
+        if (ic != null) {
+            pendingVoiceText = null
+            ic.commitText("$text ", 1)
+            updateSuggestions()
+        } else {
+            mainHandler.postDelayed({
+                val retry = pendingVoiceText ?: return@postDelayed
+                val retryIc = currentInputConnection ?: return@postDelayed
+                pendingVoiceText = null
+                retryIc.commitText("$retry ", 1)
+                updateSuggestions()
+            }, 260L)
+        }
+    }
+
+    private fun effectiveBottomInsetPx(): Int {
+        if (lastNavBarBottomPx > 0) return lastNavBarBottomPx
+        val resId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        return if (resId > 0) {
+            val h = resources.getDimensionPixelSize(resId)
+            // Keep reasonable clearance on gesture-nav phones (usually 15-48dp)
+            h.coerceIn(dp(16), dp(48))
+        } else dp(20)
     }
 
     private fun currentTheme(): KeyboardThemeSpec = KeyboardThemes.byId(prefs.themeId)
 
-    private fun dp(value: Int): Int = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_DIP,
-        value.toFloat(),
-        resources.displayMetrics
-    ).toInt()
-
-    private fun dpF(value: Float): Float = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_DIP,
-        value,
-        resources.displayMetrics
-    )
-
-    private fun dismissPopups() {
-        runCatching { keyPopup?.dismiss() }
-        runCatching { longPressPopup?.dismiss() }
-        keyPopup = null
-        longPressPopup = null
-    }
-
     private fun rebuildShell() {
-        val frame = rootFrame ?: return
-        frame.removeAllViews()
+        val root = rootFrame ?: return
+        dismissKeyPopup()
+        dismissOptionPopup()
+        root.removeAllViews()
+        floatingCardView = null
+
         val theme = currentTheme()
         val mode = prefs.layoutMode
+        val isFloating = mode == KeyboardLayoutMode.FLOATING
         val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
 
-        val outerHolder = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
+        // In Floating mode, let the root window span full screen height transparently
+        val rootH = if (isFloating) screenH else ViewGroup.LayoutParams.WRAP_CONTENT
+        root.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rootH)
+        window?.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, rootH)
+        root.setBackgroundColor(if (isFloating) Color.TRANSPARENT else theme.bg)
 
-        val shell = LinearLayout(this).apply {
+        // Outer keyboard container
+        val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val bgDrawable = buildKeyboardBackgroundDrawable(theme, mode == KeyboardLayoutMode.FLOATING)
-            background = bgDrawable
-            if (mode == KeyboardLayoutMode.FLOATING) {
-                elevation = dpF(12f)
-                clipToOutline = true
-                setPadding(dp(4), dp(4), dp(4), dp(6))
-            } else {
-                setPadding(dp(3), dp(3), dp(3), dp(6))
+            clipChildren = false
+            clipToPadding = false
+            background = buildKeyboardBackground(theme, isFloating)
+            if (isFloating) {
+                elevation = dpF(16f)
             }
         }
 
-        val toolbar = LinearLayout(this).apply {
+        val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(42)
+                dp(44)
             )
-            setPadding(dp(4), dp(2), dp(4), dp(2))
+            setPadding(dp(6), dp(2), dp(6), dp(2))
         }
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        toolbarContainer = topBar
+
+        val content = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
+            clipChildren = false
+            clipToPadding = false
         }
-        shell.addView(toolbar)
-        shell.addView(body)
+        contentContainer = content
 
-        val lp = FrameLayout.LayoutParams(
-            when (mode) {
-                KeyboardLayoutMode.FLOATING -> (screenW * prefs.floatingWidthRatio).toInt()
-                KeyboardLayoutMode.ONE_HANDED_LEFT, KeyboardLayoutMode.ONE_HANDED_RIGHT -> (screenW * 0.80f).toInt()
-                else -> FrameLayout.LayoutParams.MATCH_PARENT
-            },
-            FrameLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            gravity = when (mode) {
-                KeyboardLayoutMode.FLOATING -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                KeyboardLayoutMode.ONE_HANDED_LEFT -> Gravity.BOTTOM or Gravity.START
-                KeyboardLayoutMode.ONE_HANDED_RIGHT -> Gravity.BOTTOM or Gravity.END
-                else -> Gravity.BOTTOM
-            }
-        }
+        card.addView(topBar)
+        card.addView(content)
 
-        outerHolder.addView(shell, LinearLayout.LayoutParams(lp.width, LinearLayout.LayoutParams.WRAP_CONTENT))
+        if (isFloating) {
+            val dragBar = buildFloatingDragBar(theme, card, screenW, screenH)
+            card.addView(dragBar)
 
-        if (mode == KeyboardLayoutMode.FLOATING) {
-            val handle = buildFloatingDragHandle(theme, outerHolder)
-            floatingHandle = handle
-            outerHolder.addView(handle)
-            outerHolder.translationX = prefs.floatingOffsetX.toFloat()
-            outerHolder.translationY = -prefs.floatingOffsetY.toFloat().coerceAtLeast(0f)
-            val holderLp = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
+            val cardW = (screenW * prefs.floatingWidthRatio).toInt().coerceIn(dp(240), screenW - dp(8))
+            val lp = FrameLayout.LayoutParams(cardW, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                topMargin = dp(4)
             }
-            frame.addView(outerHolder, holderLp)
+            card.translationX = prefs.floatingOffsetX.toFloat()
+            card.translationY = -prefs.floatingOffsetY.toFloat().coerceAtLeast(dpF(24f))
+            floatingCardView = card
+            root.addView(card, lp)
+            card.post {
+                clampFloatingTranslation(card, screenW, screenH)
+                requestRefreshInsets()
+            }
         } else {
-            floatingHandle = null
+            val navBottom = effectiveBottomInsetPx() + dp(12)
             if (mode == KeyboardLayoutMode.ONE_HANDED_LEFT || mode == KeyboardLayoutMode.ONE_HANDED_RIGHT) {
-                val sideRow = LinearLayout(this).apply {
+                val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    layoutParams = FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.WRAP_CONTENT,
-                        Gravity.BOTTOM
-                    )
+                    gravity = Gravity.BOTTOM
                     setBackgroundColor(theme.bg)
+                    setPadding(dp(4), 0, dp(4), navBottom)
                 }
-                val rail = buildOneHandedRail(theme, mode == KeyboardLayoutMode.ONE_HANDED_LEFT)
-                val railLp = LinearLayout.LayoutParams(dp(44), LinearLayout.LayoutParams.MATCH_PARENT)
-                val shellLp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                outerHolder.removeView(shell)
-                if (mode == KeyboardLayoutMode.ONE_HANDED_LEFT) {
-                    sideRow.addView(shell, shellLp)
-                    sideRow.addView(rail, railLp)
+                val isLeft = mode == KeyboardLayoutMode.ONE_HANDED_LEFT
+                val rail = buildOneHandedRail(theme, isLeft)
+                val kbdLp = LinearLayout.LayoutParams((screenW * 0.81f).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+                val railLp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                if (isLeft) {
+                    row.addView(card, kbdLp)
+                    row.addView(rail, railLp)
                 } else {
-                    sideRow.addView(rail, railLp)
-                    sideRow.addView(shell, shellLp)
+                    row.addView(rail, railLp)
+                    row.addView(card, kbdLp)
                 }
-                frame.addView(sideRow)
+                root.addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
             } else {
-                frame.addView(outerHolder, lp)
+                card.setPadding(dp(3), dp(2), dp(3), navBottom)
+                root.addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
             }
         }
 
-        shellContainer = shell
-        toolbarContainer = toolbar
-        bodyContainer = body
         renderCurrentView()
     }
 
-    private fun buildKeyboardBackgroundDrawable(theme: KeyboardThemeSpec, isFloating: Boolean): android.graphics.drawable.Drawable {
-        val radius = if (isFloating) dpF(18f) else 0f
-        val base = GradientDrawable().apply {
+    private fun clampFloatingTranslation(card: View, screenW: Int, screenH: Int) {
+        val maxX = ((screenW - card.width) / 2f).coerceAtLeast(0f)
+        card.translationX = card.translationX.coerceIn(-maxX, maxX)
+        val maxUp = (screenH - card.height - dp(48)).coerceAtLeast(0).toFloat()
+        card.translationY = card.translationY.coerceIn(-maxUp, -dpF(12f))
+    }
+
+    private fun requestRefreshInsets() {
+        rootFrame?.requestLayout()
+    }
+
+    private fun buildKeyboardBackground(theme: KeyboardThemeSpec, isFloating: Boolean): Drawable {
+        val strokeColor = Color.parseColor("#2DD4BF")
+        val baseGd = GradientDrawable().apply {
             setColor(theme.bg)
-            cornerRadius = radius
             if (isFloating) {
-                setStroke(dp(2), theme.accent)
+                cornerRadius = dpF(18f)
+                setStroke(dp(3), strokeColor)
             }
         }
-        val path = prefs.customBgPath
-        if (path.isNotBlank() && File(path).exists()) {
-            val bmp = runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
-            if (bmp != null) {
-                val imgDrawable = BitmapDrawable(resources, bmp)
-                val scrimAlpha = (prefs.customBgOpacity * 255).toInt().coerceIn(0, 235)
-                val scrim = GradientDrawable().apply {
-                    setColor(Color.argb(scrimAlpha, Color.red(theme.bg), Color.green(theme.bg), Color.blue(theme.bg)))
-                    cornerRadius = radius
-                    if (isFloating) setStroke(dp(2), theme.accent)
+        val bgPath = prefs.customBgPath
+        if (bgPath.isNotBlank()) {
+            val file = File(bgPath)
+            if (file.exists()) {
+                val bmp = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+                if (bmp != null) {
+                    val bmpDrawable = RoundedBitmapDrawableFactory.create(resources, bmp).apply {
+                        gravity = Gravity.FILL
+                        if (isFloating) cornerRadius = dpF(18f)
+                    }
+                    val scrimAlpha = ((1f - prefs.customBgOpacity.coerceIn(0.15f, 1f)) * 220f)
+                        .toInt().coerceIn(30, 220)
+                    val scrim = GradientDrawable().apply {
+                        setColor(Color.argb(scrimAlpha, Color.red(theme.bg), Color.green(theme.bg), Color.blue(theme.bg)))
+                        if (isFloating) {
+                            cornerRadius = dpF(18f)
+                            setStroke(dp(3), strokeColor)
+                        }
+                    }
+                    return LayerDrawable(arrayOf(bmpDrawable, scrim))
                 }
-                return LayerDrawable(arrayOf(imgDrawable, scrim))
             }
         }
-        return base
+        return baseGd
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun buildFloatingDragHandle(theme: KeyboardThemeSpec, target: View): TextView {
-        val handle = TextView(this).apply {
-            text = "‹ ○ ›"
+    private fun buildFloatingDragBar(theme: KeyboardThemeSpec, card: View, screenW: Int, screenH: Int): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            textSize = 14f
-            setTextColor(theme.accent)
-            typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply {
-                setColor(theme.bg)
-                setStroke(dp(2), theme.accent)
-                cornerRadius = dpF(20f)
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(64), dp(28)).apply {
-                topMargin = dp(4)
-                bottomMargin = dp(2)
-            }
+            setPadding(dp(12), dp(4), dp(12), dp(8))
         }
-        var downRawX = 0f
-        var downRawY = 0f
-        var startTx = 0f
-        var startTy = 0f
-        handle.setOnTouchListener { _, ev ->
-            when (ev.actionMasked) {
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(theme.keyBg)
+                cornerRadius = dpF(20f)
+                setStroke(dp(1), Color.parseColor("#2DD4BF"))
+            }
+            setPadding(dp(14), dp(5), dp(14), dp(5))
+        }
+        pill.addView(ImageView(this).apply {
+            setImageDrawable(KeyboardIcons.get(this@MyHelperInputMethodService, KbdIcon.ARROW_LEFT, theme.toolbarIcon, 16f))
+        })
+        pill.addView(ImageView(this).apply {
+            setImageDrawable(KeyboardIcons.get(this@MyHelperInputMethodService, KbdIcon.DRAG_MOVE, Color.parseColor("#2DD4BF"), 18f))
+            setPadding(dp(10), 0, dp(10), 0)
+        })
+        pill.addView(ImageView(this).apply {
+            setImageDrawable(KeyboardIcons.get(this@MyHelperInputMethodService, KbdIcon.ARROW_RIGHT, theme.toolbarIcon, 16f))
+        })
+
+        var startX = 0f
+        var startY = 0f
+        var initTx = 0f
+        var initTy = 0f
+        pill.setOnTouchListener { _, ev ->
+            when (ev.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    downRawX = ev.rawX
-                    downRawY = ev.rawY
-                    startTx = target.translationX
-                    startTy = target.translationY
+                    startX = ev.rawX
+                    startY = ev.rawY
+                    initTx = card.translationX
+                    initTy = card.translationY
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val maxX = (resources.displayMetrics.widthPixels * 0.35f)
-                    val newTx = (startTx + (ev.rawX - downRawX)).coerceIn(-maxX, maxX)
-                    val newTy = (startTy + (ev.rawY - downRawY)).coerceIn(-dpF(340f), 0f)
-                    target.translationX = newTx
-                    target.translationY = newTy
+                    card.translationX = initTx + (ev.rawX - startX)
+                    card.translationY = initTy + (ev.rawY - startY)
+                    clampFloatingTranslation(card, screenW, screenH)
+                    requestRefreshInsets()
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    prefs.floatingOffsetX = target.translationX.toInt()
-                    prefs.floatingOffsetY = (-target.translationY).toInt().coerceAtLeast(0)
-                    window?.window?.decorView?.requestLayout()
+                    prefs.floatingOffsetX = card.translationX.toInt()
+                    prefs.floatingOffsetY = (-card.translationY).toInt().coerceAtLeast(16)
+                    requestRefreshInsets()
                     true
                 }
                 else -> false
             }
         }
-        return handle
+
+        // Dock back button right beside drag handle
+        val dockBtn = iconButton(KbdIcon.EXPAND, theme.toolbarIcon, 30, 18f) {
+            prefs.layoutMode = KeyboardLayoutMode.NORMAL
+            prefs.bumpVersion()
+            rebuildShell()
+        }
+        bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        bar.addView(pill)
+        bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        bar.addView(dockBtn)
+        return bar
     }
 
     private fun buildOneHandedRail(theme: KeyboardThemeSpec, isLeft: Boolean): LinearLayout {
-        return LinearLayout(this).apply {
+        val rail = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(theme.toolbarBg)
-
-            addView(railIconBtn("⤢", theme) {
-                prefs.layoutMode = KeyboardLayoutMode.NORMAL
-                rebuildShell()
-            })
-            addView(railIconBtn(if (isLeft) "→" else "←", theme) {
-                prefs.layoutMode = if (isLeft) KeyboardLayoutMode.ONE_HANDED_RIGHT else KeyboardLayoutMode.ONE_HANDED_LEFT
-                rebuildShell()
-            })
-            addView(railIconBtn("⧉", theme) {
-                prefs.layoutMode = KeyboardLayoutMode.FLOATING
-                rebuildShell()
-            })
+            setBackgroundColor(theme.bg)
         }
-    }
-
-    private fun railIconBtn(label: String, theme: KeyboardThemeSpec, onClick: () -> Unit): TextView {
-        return TextView(this).apply {
-            text = label
-            textSize = 18f
-            gravity = Gravity.CENTER
-            setTextColor(theme.toolbarIcon)
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(48)).apply {
-                setMargins(0, dp(4), 0, dp(4))
-            }
-            background = GradientDrawable().apply {
-                setColor(theme.keyBg)
-                cornerRadius = dpF(12f)
-            }
-            setOnClickListener {
-                playFeedback(this)
-                onClick()
-            }
-        }
+        rail.addView(iconButton(KbdIcon.EXPAND, theme.toolbarIcon, 40, 22f) {
+            prefs.layoutMode = KeyboardLayoutMode.NORMAL
+            rebuildShell()
+        })
+        rail.addView(View(this), LinearLayout.LayoutParams(1, dp(10)))
+        rail.addView(iconButton(KbdIcon.FLIP_SIDE, theme.toolbarIcon, 40, 22f) {
+            prefs.layoutMode = if (isLeft) KeyboardLayoutMode.ONE_HANDED_RIGHT else KeyboardLayoutMode.ONE_HANDED_LEFT
+            rebuildShell()
+        })
+        rail.addView(View(this), LinearLayout.LayoutParams(1, dp(10)))
+        rail.addView(iconButton(KbdIcon.FLOATING, theme.toolbarIcon, 40, 20f) {
+            prefs.layoutMode = KeyboardLayoutMode.FLOATING
+            rebuildShell()
+        })
+        return rail
     }
 
     private fun renderCurrentView() {
-        renderToolbar()
-        val body = bodyContainer ?: return
-        body.removeAllViews()
-        when (panel) {
-            KbdPanel.KEYS -> renderKeysBody(body)
-            KbdPanel.MORE_TOOLS -> renderMoreToolsPanel(body)
-            KbdPanel.EMOJI -> renderEmojiPanel(body)
-            KbdPanel.EMOJI_KITCHEN -> renderEmojiKitchenPanel(body)
-            KbdPanel.STICKERS -> renderStickersPanel(body)
-            KbdPanel.GIF -> renderGifPanel(body)
-            KbdPanel.CLIPBOARD -> renderClipboardPanel(body)
-            KbdPanel.TEXT_EDIT -> renderTextEditPanel(body)
-            KbdPanel.TRANSLATE -> renderTranslatePanel(body)
-            KbdPanel.SEARCH -> renderSearchPanel(body)
-            KbdPanel.THEME_PICKER -> renderThemePickerPanel(body)
+        val theme = currentTheme()
+        renderToolbar(theme)
+        val container = contentContainer ?: return
+        container.removeAllViews()
+        container.setBackgroundColor(theme.bg) // Solid opaque backing so zero ghosting behind emojis/panels!
+
+        val view = when (panel) {
+            KbdPanel.KEYS -> buildKeysView(theme)
+            KbdPanel.MORE_TOOLS -> buildMoreToolsGrid(theme)
+            KbdPanel.EMOJI -> buildEmojiPanel(theme)
+            KbdPanel.EMOJI_KITCHEN -> buildEmojiKitchenPanel(theme)
+            KbdPanel.GIF -> buildGifPanel(theme)
+            KbdPanel.STICKERS -> buildStickerPanel(theme)
+            KbdPanel.CLIPBOARD -> buildClipboardPanel(theme)
+            KbdPanel.TEXT_EDIT -> buildTextEditPad(theme)
+            KbdPanel.TRANSLATE -> buildTranslatePanel(theme)
+            KbdPanel.RESIZE -> buildResizePanel(theme)
+            KbdPanel.THEMES -> buildThemesPanel(theme)
         }
+        container.addView(view)
+        floatingCardView?.post { requestRefreshInsets() }
     }
 
-    private fun renderToolbar() {
+    /**
+     * Gboard-exact top bar:
+     * - Default (KEYS): [4-square Grid Icon]  [Suggestions / Quick Clipboard]  [Crisp Mic Icon]
+     * - Tools open (MORE_TOOLS): [X] [Sticker] [GIF] [Clipboard] [Settings] [Translate] [Mic]
+     * NO Google 'G' search icon! NO emoji icons!
+     */
+    private fun renderToolbar(theme: KeyboardThemeSpec) {
         val bar = toolbarContainer ?: return
         bar.removeAllViews()
-        val theme = currentTheme()
-        bar.setBackgroundColor(if (prefs.customBgPath.isNotBlank()) Color.TRANSPARENT else theme.toolbarBg)
+        bar.setBackgroundColor(theme.toolbarBg)
 
-        // If typing a word and on KEYS panel, show Gboard-style suggestion strip!
-        val toast = statusToastText
-        if (toast != null) {
-            val badge = TextView(this).apply {
-                text = toast
-                textSize = 12f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(theme.accentText)
-                gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    setColor(theme.accent)
-                    cornerRadius = dpF(14f)
-                }
-                setPadding(dp(12), dp(4), dp(12), dp(4))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    dp(28)
-                )
-            }
-            bar.addView(toolbarIconBtn("‹", theme, false) {
+        if (panel == KbdPanel.MORE_TOOLS) {
+            bar.addView(iconButton(KbdIcon.CLOSE, theme.toolbarIcon, 38, 20f) {
                 panel = KbdPanel.KEYS
                 renderCurrentView()
             })
-            bar.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
-            bar.addView(badge)
-            bar.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
-            bar.addView(toolbarIconBtn("🎤", theme, false) { launchVoiceTyping() })
-            return
-        }
-
-        if (panel != KbdPanel.KEYS) {
-            bar.addView(toolbarIconBtn("‹", theme, true) {
-                panel = KbdPanel.KEYS
-                renderCurrentView()
-            })
-            val title = TextView(this).apply {
-                text = when (panel) {
-                    KbdPanel.MORE_TOOLS -> "Tools"
-                    KbdPanel.EMOJI -> "Emoji"
-                    KbdPanel.EMOJI_KITCHEN -> "Emoji Kitchen"
-                    KbdPanel.STICKERS -> "Stickers"
-                    KbdPanel.GIF -> "GIF"
-                    KbdPanel.CLIPBOARD -> "Clipboard"
-                    KbdPanel.TEXT_EDIT -> "Text Edit"
-                    KbdPanel.TRANSLATE -> "Translate"
-                    KbdPanel.SEARCH -> "Search"
-                    KbdPanel.THEME_PICKER -> "Themes"
-                    else -> ""
-                }
-                textSize = 13f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(theme.keyText)
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(6), 0, dp(6), 0)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-            }
-            bar.addView(title)
-            if (panel == KbdPanel.EMOJI || panel == KbdPanel.STICKERS || panel == KbdPanel.GIF || panel == KbdPanel.EMOJI_KITCHEN) {
-                bar.addView(toolbarIconBtn("☺", theme, panel == KbdPanel.EMOJI) {
-                    panel = KbdPanel.EMOJI; renderCurrentView()
-                })
-                bar.addView(toolbarIconBtn("✨", theme, panel == KbdPanel.EMOJI_KITCHEN) {
-                    panel = KbdPanel.EMOJI_KITCHEN; renderCurrentView()
-                })
-                bar.addView(toolbarIconBtn("🎭", theme, panel == KbdPanel.STICKERS) {
-                    panel = KbdPanel.STICKERS; renderCurrentView()
-                })
-                bar.addView(toolbarIconBtn("GIF", theme, panel == KbdPanel.GIF, smallText = true) {
-                    panel = KbdPanel.GIF; renderCurrentView()
-                })
-            }
-            bar.addView(toolbarIconBtn("🎤", theme, false) { launchVoiceTyping() })
-            return
-        }
-
-        if (currentWordCache.isNotEmpty() && page == KbdPage.ALPHA) {
-            // Gboard-style Suggestion Strip with left G search button + 3 predictions + mic!
-            bar.addView(toolbarIconBtn("G", theme, false, accentCircle = true) {
-                panel = KbdPanel.SEARCH
-                renderCurrentView()
-            })
-            val suggestions = dictEngine.suggest(
-                prefix = currentWordCache,
-                activeLang = prefs.currentLanguage,
-                multilingual = prefs.multilingualSuggestions,
-                limit = 3
+            val tools = listOf(
+                KbdIcon.STICKER to { panel = KbdPanel.STICKERS; renderCurrentView() },
+                KbdIcon.GIF to { panel = KbdPanel.GIF; renderCurrentView() },
+                KbdIcon.CLIPBOARD to { panel = KbdPanel.CLIPBOARD; renderCurrentView() },
+                KbdIcon.SETTINGS to { openKeyboardSettings() },
+                KbdIcon.TRANSLATE to { panel = KbdPanel.TRANSLATE; renderCurrentView() }
             )
-            val strip = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+            tools.forEach { (ic, act) ->
+                val iv = iconButton(ic, theme.toolbarIcon, 38, 21f, act)
+                bar.addView(iv, LinearLayout.LayoutParams(0, dp(38), 1f))
             }
-            if (suggestions.isEmpty()) {
-                strip.addView(suggestionChip(currentWordCache, theme, true) {
-                    commitTextWithSpace(" ")
-                })
-            } else {
-                suggestions.forEachIndexed { idx, word ->
-                    strip.addView(suggestionChip(word, theme, idx == 0) {
-                        replaceCurrentWord(word)
-                    })
-                    if (idx < suggestions.lastIndex) {
-                        strip.addView(View(this).apply {
-                            setBackgroundColor(theme.borderColor)
-                            layoutParams = LinearLayout.LayoutParams(dp(1), dp(18))
-                        })
+            bar.addView(iconButton(KbdIcon.MIC, theme.toolbarIcon, 38, 21f) { launchVoiceTyping() })
+            return
+        }
+
+        // Standard Gboard bar: [Grid Menu] [Suggestions] [Mic]
+        val leftIcon = if (panel == KbdPanel.KEYS) KbdIcon.GRID_MENU else KbdIcon.BACK
+        bar.addView(iconButton(leftIcon, theme.toolbarIcon, 38, 20f) {
+            panel = if (panel == KbdPanel.KEYS) KbdPanel.MORE_TOOLS else KbdPanel.KEYS
+            renderCurrentView()
+        })
+
+        val centerScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+        }
+        val strip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), 0, dp(4), 0)
+        }
+        strip.tag = "suggestions_strip"
+        centerScroll.addView(strip)
+        bar.addView(centerScroll)
+
+        bar.addView(iconButton(KbdIcon.MIC, theme.toolbarIcon, 38, 21f) { launchVoiceTyping() })
+        populateSuggestionsInto(strip, theme)
+    }
+
+    private fun updateSuggestions() {
+        val bar = toolbarContainer ?: return
+        val strip = bar.findViewWithTag<LinearLayout>("suggestions_strip") ?: return
+        populateSuggestionsInto(strip, currentTheme())
+    }
+
+    private fun populateSuggestionsInto(strip: LinearLayout, theme: KeyboardThemeSpec) {
+        strip.removeAllViews()
+        val word = currentWordBeforeCursor()
+        if (word.isEmpty()) {
+            // Show subtle latest clipboard chip if available (matches Screenshot 3!)
+            val latest = prefs.getClipboardItems().firstOrNull()?.text.orEmpty()
+            if (latest.isNotBlank()) {
+                val chip = TextView(this).apply {
+                    text = latest.replace("\n", " ").take(26)
+                    setTextColor(theme.keyText)
+                    textSize = 13f
+                    maxLines = 1
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        setColor(theme.keyBg)
+                        cornerRadius = dpF(16f)
+                    }
+                    setPadding(dp(14), dp(5), dp(14), dp(5))
+                    setOnClickListener {
+                        vibrateKey()
+                        currentInputConnection?.commitText(latest, 1)
                     }
                 }
+                strip.addView(chip)
             }
-            bar.addView(strip)
-            bar.addView(toolbarIconBtn("🎤", theme, false) { launchVoiceTyping() })
-        } else {
-            // Exact hybrid Ridmik + Gboard quick icon strip matching Images 2 & 3
-            val items = listOf(
-                Triple("G", false) { panel = KbdPanel.SEARCH; renderCurrentView() },
-                Triple("☺", false) { panel = KbdPanel.EMOJI; renderCurrentView() },
-                Triple("GIF", true) { panel = KbdPanel.GIF; renderCurrentView() },
-                Triple("📋", false) { panel = KbdPanel.CLIPBOARD; renderCurrentView() },
-                Triple("⟨I⟩", true) { panel = KbdPanel.TEXT_EDIT; renderCurrentView() },
-                Triple("文A", true) { panel = KbdPanel.TRANSLATE; renderCurrentView() },
-                Triple("123", true) {
-                    page = if (page == KbdPage.NUMPAD) KbdPage.ALPHA else KbdPage.NUMPAD
-                    renderCurrentView()
-                },
-                Triple("•••", true) { panel = KbdPanel.MORE_TOOLS; renderCurrentView() },
-                Triple("🎤", false) { launchVoiceTyping() }
-            )
-            items.forEachIndexed { idx, (icon, small, action) ->
-                val v = toolbarIconBtn(
-                    text = icon,
-                    theme = theme,
-                    active = (icon == "123" && page == KbdPage.NUMPAD),
-                    smallText = small,
-                    accentCircle = (idx == 0)
-                ) { action() }
-                (v.layoutParams as LinearLayout.LayoutParams).apply {
-                    width = 0
-                    weight = 1f
+            return
+        }
+        val suggestions = dictEngine.suggest(
+            prefix = word,
+            activeLang = prefs.currentLanguage,
+            multilingual = prefs.multilingualSuggestions,
+            limit = 4
+        )
+        suggestions.forEachIndexed { idx, s ->
+            val tv = TextView(this).apply {
+                text = s
+                setTextColor(if (idx == 0) theme.accent else theme.keyText)
+                textSize = 14.5f
+                typeface = if (idx == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                gravity = Gravity.CENTER
+                setPadding(dp(14), dp(4), dp(14), dp(4))
+                setOnClickListener {
+                    vibrateKey()
+                    replaceCurrentWord(s)
+                    dictEngine.recordWord(s)
                 }
-                bar.addView(v)
             }
+            strip.addView(tv)
         }
     }
 
-    private fun toolbarIconBtn(
-        text: String,
-        theme: KeyboardThemeSpec,
-        active: Boolean,
-        smallText: Boolean = false,
-        accentCircle: Boolean = false,
-        onClick: () -> Unit
-    ): TextView {
-        return TextView(this).apply {
-            this.text = text
-            gravity = Gravity.CENTER
-            textSize = when {
-                accentCircle -> 13f
-                smallText -> 10.5f
-                else -> 16f
-            }
-            typeface = if (smallText || accentCircle) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            setTextColor(
-                when {
-                    accentCircle -> theme.accentText
-                    active -> theme.accent
-                    else -> theme.toolbarIcon
-                }
-            )
-            if (accentCircle) {
-                background = GradientDrawable().apply {
-                    setColor(theme.accent)
-                    cornerRadius = dpF(16f)
-                }
-            } else if (active) {
-                background = GradientDrawable().apply {
-                    setColor(Color.argb(40, Color.red(theme.accent), Color.green(theme.accent), Color.blue(theme.accent)))
-                    cornerRadius = dpF(12f)
-                }
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(30)).apply {
-                setMargins(dp(2), dp(2), dp(2), dp(2))
-            }
-            setOnClickListener {
-                playFeedback(this)
-                onClick()
-            }
-        }
-    }
-
-    private fun suggestionChip(word: String, theme: KeyboardThemeSpec, primary: Boolean, onClick: () -> Unit): TextView {
-        return TextView(this).apply {
-            text = word
-            textSize = 13.5f
-            maxLines = 1
-            gravity = Gravity.CENTER
-            typeface = if (primary) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            setTextColor(if (primary) theme.accent else theme.keyText)
-            setPadding(dp(6), 0, dp(6), 0)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-            setOnClickListener {
-                playFeedback(this)
-                onClick()
-            }
-        }
-    }
-
-    private fun renderKeysBody(body: LinearLayout) {
+    private fun buildKeysView(theme: KeyboardThemeSpec): View {
         val lang = prefs.currentLanguage
-        val theme = currentTheme()
         val rows = when (page) {
             KbdPage.ALPHA -> when (lang) {
                 KeyboardLang.ENGLISH -> KeyboardLayouts.englishRows(shifted || capsLock, prefs.showNumberRow)
@@ -702,33 +654,62 @@ class MyHelperInputMethodService : InputMethodService() {
         }
 
         val isSplit = prefs.layoutMode == KeyboardLayoutMode.SPLIT && page != KbdPage.NUMPAD
-        val rowHeightPx = dp(((if (prefs.showNumberRow && page == KbdPage.ALPHA) 43 else 48) * prefs.heightScale).toInt())
+        val rowHeightPx = dp(((if (prefs.showNumberRow && page == KbdPage.ALPHA) 44 else 49) * prefs.heightScale).toInt())
+
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setBackgroundColor(theme.bg)
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+        }
 
         rows.forEachIndexed { rowIdx, rowKeys ->
-            val rowView = LinearLayout(this).apply {
+            val rowLayout = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    if (prefs.showNumberRow && page == KbdPage.ALPHA && rowIdx == 0) (rowHeightPx * 0.80f).toInt() else rowHeightPx
-                ).apply {
-                    setMargins(0, dp(2), 0, dp(2))
+                gravity = Gravity.CENTER_VERTICAL
+                clipChildren = false
+                clipToPadding = false
+                val h = if (prefs.showNumberRow && page == KbdPage.ALPHA && rowIdx == 0) {
+                    (rowHeightPx * 0.80f).toInt()
+                } else {
+                    rowHeightPx
+                }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, h).apply {
+                    topMargin = dp(5)
                 }
             }
-            val splitIndex = rowKeys.size / 2
-            rowKeys.forEachIndexed { keyIdx, spec ->
-                if (isSplit && keyIdx == splitIndex && rowIdx < rows.lastIndex) {
-                    rowView.addView(View(this).apply {
-                        layoutParams = LinearLayout.LayoutParams(dp(42), LinearLayout.LayoutParams.MATCH_PARENT)
-                    })
-                }
-                val keyView = buildKeyView(spec, theme, lang, rowIdx == 0 && prefs.showNumberRow && page == KbdPage.ALPHA)
-                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, spec.weight).apply {
-                    setMargins(dp(2), 0, dp(2), 0)
-                }
-                rowView.addView(keyView, lp)
+
+            // Slight side indent on 9-key middle row (matching Gboard & Ridmik Screenshot 8)
+            val isAlphaMiddleRow = page == KbdPage.ALPHA && (
+                (prefs.showNumberRow && rowIdx == 2) || (!prefs.showNumberRow && rowIdx == 1)
+                ) && rowKeys.size == 9
+            if (isAlphaMiddleRow) {
+                rowLayout.addView(View(this), LinearLayout.LayoutParams(0, 1, 0.42f))
             }
-            body.addView(rowView)
+
+            val splitPoint = rowKeys.size / 2
+            rowKeys.forEachIndexed { colIdx, spec ->
+                if (isSplit && colIdx == splitPoint && spec.action != KeyAction.SPACE) {
+                    rowLayout.addView(View(this), LinearLayout.LayoutParams(dp(42), 1))
+                }
+                val isNumRow = prefs.showNumberRow && page == KbdPage.ALPHA && rowIdx == 0
+                val keyView = buildKeyView(spec, theme, lang, isNumRow)
+                rowLayout.addView(
+                    keyView,
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, spec.weight).apply {
+                        leftMargin = dp(2.5f)
+                        rightMargin = dp(2.5f)
+                    }
+                )
+            }
+
+            if (isAlphaMiddleRow) {
+                rowLayout.addView(View(this), LinearLayout.LayoutParams(0, 1, 0.42f))
+            }
+            wrapper.addView(rowLayout)
         }
+        return wrapper
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -736,1212 +717,545 @@ class MyHelperInputMethodService : InputMethodService() {
         spec: KeySpec,
         theme: KeyboardThemeSpec,
         lang: KeyboardLang,
-        isNumberRowKey: Boolean
+        isNumberRow: Boolean
     ): View {
-        val isAccent = spec.action == KeyAction.ENTER
-        val isSpecial = spec.action != KeyAction.CHAR && spec.action != KeyAction.SPACE && !isAccent
-        val baseColor = when {
-            isAccent -> theme.accent
+        val isSpecial = spec.action != KeyAction.CHAR && spec.action != KeyAction.SPACE
+        val isEnter = spec.action == KeyAction.ENTER
+        val normalBgColor = when {
+            isEnter -> theme.accent
             spec.action == KeyAction.SHIFT && (shifted || capsLock) -> theme.accent
+            spec.action == KeyAction.SPACE -> theme.keyBg
             isSpecial -> theme.keySpecialBg
             else -> theme.keyBg
         }
-        val bgAlpha = if (prefs.customBgPath.isNotBlank()) 212 else 255
-        val normalBg = GradientDrawable().apply {
-            setColor(Color.argb(bgAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor)))
-            cornerRadius = dpF(8f)
-        }
-        val pressedBg = GradientDrawable().apply {
-            setColor(theme.keyPressedBg)
-            cornerRadius = dpF(8f)
-        }
 
-        val container = FrameLayout(this).apply {
-            background = normalBg
-        }
-
-        val labelText = TextView(this).apply {
-            text = when {
-                spec.action == KeyAction.SHIFT && capsLock -> "⇪"
-                spec.action == KeyAction.SPACE -> "◀  ${lang.displayLabel}  ▶"
-                else -> spec.label
+        val frame = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(normalBgColor)
+                cornerRadius = if (isEnter) dpF(22f) else dpF(8f)
             }
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            setTextColor(
-                when {
-                    isAccent -> theme.accentText
-                    spec.action == KeyAction.SHIFT && (shifted || capsLock) -> theme.accentText
-                    else -> theme.keyText
+            elevation = if (spec.action == KeyAction.CHAR) dpF(1f) else 0f
+        }
+
+        // Choose crisp vector icon for special keys (NO ugly emojis!)
+        val specialIcon: KbdIcon? = when (spec.action) {
+            KeyAction.SHIFT -> if (capsLock || shifted) KbdIcon.SHIFT_FILLED else KbdIcon.SHIFT
+            KeyAction.BACKSPACE -> KbdIcon.BACKSPACE
+            KeyAction.ENTER -> KbdIcon.ENTER
+            KeyAction.EMOJI -> KbdIcon.EMOJI
+            else -> null
+        }
+
+        if (specialIcon != null) {
+            val iconColor = when {
+                isEnter -> theme.accentText
+                spec.action == KeyAction.SHIFT && (shifted || capsLock) -> theme.accentText
+                else -> theme.keyText
+            }
+            val iv = ImageView(this).apply {
+                setImageDrawable(KeyboardIcons.get(this@MyHelperInputMethodService, specialIcon, iconColor, 21f))
+                scaleType = ImageView.ScaleType.CENTER
+            }
+            frame.addView(iv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        } else {
+            val tv = TextView(this).apply {
+                text = spec.label
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                maxLines = if (spec.action == KeyAction.NUMPAD) 2 else 1
+                setTextColor(theme.keyText)
+                val baseSp = when {
+                    spec.action == KeyAction.SPACE -> 13.5f
+                    spec.action == KeyAction.NUMPAD -> 10f
+                    spec.action == KeyAction.SYMBOLS || spec.action == KeyAction.SYMBOLS_2 || spec.action == KeyAction.ALPHA -> 13.5f
+                    isNumberRow -> 17f
+                    lang == KeyboardLang.BANGLA_PROBHAT -> 19.5f
+                    lang == KeyboardLang.ARABIC -> 20f
+                    else -> 21f
                 }
-            )
-            val baseSp = when {
-                spec.action == KeyAction.SPACE -> 12f
-                spec.action == KeyAction.SYMBOLS || spec.action == KeyAction.SYMBOLS_2 || spec.action == KeyAction.ALPHA -> 12f
-                isNumberRowKey -> 15.5f
-                lang == KeyboardLang.ARABIC -> 20f
-                lang == KeyboardLang.BANGLA_PROBHAT -> 17.5f
-                else -> 18.5f
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * prefs.fontScale)
+                if (spec.action == KeyAction.SPACE) alpha = 0.85f
             }
-            textSize = baseSp * prefs.fontScale
-            typeface = if (spec.action == KeyAction.CHAR || spec.action == KeyAction.ENTER) Typeface.DEFAULT else Typeface.DEFAULT_BOLD
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
+            frame.addView(tv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
-        container.addView(labelText)
 
+        // Top-right subtle hint for secondary char (NEVER shortcut emojis!)
         if (prefs.showSecondaryHints && !spec.hint.isNullOrBlank() && spec.action == KeyAction.CHAR) {
-            val hintText = TextView(this).apply {
+            val hintTv = TextView(this).apply {
                 text = spec.hint
-                textSize = 9.2f * prefs.fontScale.coerceAtMost(1.15f)
                 setTextColor(theme.keyHintText)
-                setPadding(0, dp(2), dp(4), 0)
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP or Gravity.END
-                )
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f * prefs.fontScale.coerceAtMost(1.12f))
+                includeFontPadding = false
+                setPadding(0, dp(2), dp(3.5f), 0)
             }
-            container.addView(hintText)
+            frame.addView(hintTv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
         }
 
-        // Special handling for Spacebar (Ridmik swipe language switch + hold-drag cursor move!)
+        // Handle Spacebar swipe (language switch) + drag-cursor move
         if (spec.action == KeyAction.SPACE) {
-            var downX = 0f
-            var lastCursorX = 0f
-            var cursorMode = false
-            var longRunnable: Runnable? = null
-
-            container.setOnTouchListener { v, ev ->
-                when (ev.actionMasked) {
+            frame.setOnTouchListener { v, ev ->
+                when (ev.action) {
                     MotionEvent.ACTION_DOWN -> {
-                        v.background = pressedBg
-                        downX = ev.rawX
-                        lastCursorX = ev.rawX
-                        cursorMode = false
-                        longRunnable = Runnable {
-                            cursorMode = true
-                            playFeedback(v)
-                            showStatusBadge("◀ Cursor ▶")
-                        }.also { mainHandler.postDelayed(it, 260L) }
+                        v.background = GradientDrawable().apply { setColor(theme.keyPressedBg); cornerRadius = dpF(8f) }
+                        spaceDownX = ev.rawX
+                        spaceLastCursorX = ev.rawX
+                        spaceSwipingCursor = false
+                        vibrateKey()
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        val dx = ev.rawX - downX
-                        if (cursorMode) {
-                            val step = dpF(14f)
-                            val delta = ev.rawX - lastCursorX
-                            if (abs(delta) >= step) {
-                                val steps = (delta / step).toInt()
-                                moveCursor(steps)
-                                lastCursorX = ev.rawX
+                        val dx = ev.rawX - spaceDownX
+                        if (!prefs.spacebarSwipeSwitchesLang && abs(dx) > dpF(16f)) {
+                            spaceSwipingCursor = true
+                            val step = ev.rawX - spaceLastCursorX
+                            if (abs(step) > dpF(11f)) {
+                                moveCursor(if (step > 0) 1 else -1)
+                                spaceLastCursorX = ev.rawX
                             }
-                        } else if (abs(dx) > dpF(20f) && !prefs.spacebarSwipeSwitchesLang) {
-                            longRunnable?.let { mainHandler.removeCallbacks(it) }
-                            cursorMode = true
-                            lastCursorX = ev.rawX
                         }
                         true
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        v.background = normalBg
-                        longRunnable?.let { mainHandler.removeCallbacks(it) }
-                        val dx = ev.rawX - downX
-                        if (!cursorMode && ev.actionMasked == MotionEvent.ACTION_UP) {
-                            if (prefs.spacebarSwipeSwitchesLang && abs(dx) > dpF(42f)) {
-                                val dir = if (dx < 0) 1 else -1
-                                val next = prefs.cycleNextLanguage(dir)
-                                shifted = false
-                                capsLock = false
-                                currentWordCache = ""
-                                playFeedback(v)
-                                showStatusBadge(next.displayLabel)
-                                renderCurrentView()
-                            } else {
-                                playFeedback(v)
-                                handleSpaceTap()
-                            }
+                    MotionEvent.ACTION_UP -> {
+                        v.background = GradientDrawable().apply { setColor(normalBgColor); cornerRadius = dpF(8f) }
+                        val dx = ev.rawX - spaceDownX
+                        if (prefs.spacebarSwipeSwitchesLang && abs(dx) > dpF(38f)) {
+                            val next = prefs.cycleNextLanguage(if (dx > 0) 1 else -1)
+                            prefs.currentLanguage = next
+                            shifted = false
+                            capsLock = false
+                            renderCurrentView()
+                        } else if (!spaceSwipingCursor) {
+                            handleSpacePress()
                         }
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        v.background = GradientDrawable().apply { setColor(normalBgColor); cornerRadius = dpF(8f) }
                         true
                     }
                     else -> false
                 }
             }
-            return container
+            return frame
         }
 
-        // Backspace auto-repeat on hold
+        // Handle Backspace repeat
         if (spec.action == KeyAction.BACKSPACE) {
-            var repeatRunnable: Runnable? = null
-            container.setOnTouchListener { v, ev ->
-                when (ev.actionMasked) {
+            frame.setOnTouchListener { v, ev ->
+                when (ev.action) {
                     MotionEvent.ACTION_DOWN -> {
-                        v.background = pressedBg
-                        playFeedback(v)
-                        handleBackspace()
-                        repeatRunnable = object : Runnable {
-                            override fun run() {
-                                handleBackspace()
-                                mainHandler.postDelayed(this, 65L)
-                            }
-                        }.also { mainHandler.postDelayed(it, 360L) }
+                        v.background = GradientDrawable().apply { setColor(theme.keyPressedBg); cornerRadius = dpF(8f) }
+                        vibrateKey()
+                        deleteOneChar()
+                        startBackspaceRepeat()
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        v.background = normalBg
-                        repeatRunnable?.let { mainHandler.removeCallbacks(it) }
+                        v.background = GradientDrawable().apply { setColor(normalBgColor); cornerRadius = dpF(8f) }
+                        cancelRepeat()
                         true
                     }
                     else -> false
                 }
             }
-            return container
+            return frame
         }
 
-        // Normal keys with popup preview + long-press options / Copy-Paste-Cut shortcuts!
-        var longTriggered = false
-        var longRunnable: Runnable? = null
-        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        // Gboard-exact press-hold -> popup options -> SLIDE finger onto option -> RELEASE to execute immediately!
+        var longPressTriggered = false
+        val longPressRunnable = Runnable {
+            val opts = buildList {
+                if (spec.longPressOptions.isNotEmpty()) {
+                    addAll(spec.longPressOptions)
+                }
+            }
+            if (opts.isNotEmpty() || spec.shortcutAction != null) {
+                longPressTriggered = true
+                dismissKeyPopup()
+                vibrateLong()
+                showDragOptionPopup(frame, opts, spec.shortcutAction, theme)
+            }
+        }
 
-        container.setOnTouchListener { v, ev ->
-            when (ev.actionMasked) {
+        frame.setOnTouchListener { v, ev ->
+            when (ev.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    v.background = pressedBg
-                    longTriggered = false
-                    if (spec.action == KeyAction.CHAR && prefs.keyPopup) {
-                        showKeyPreview(v, spec.label, theme)
+                    longPressTriggered = false
+                    v.background = GradientDrawable().apply {
+                        setColor(theme.keyPressedBg)
+                        cornerRadius = if (isEnter) dpF(22f) else dpF(8f)
                     }
-                    if (spec.shortcutAction != null || spec.longPressOptions.isNotEmpty()) {
-                        longRunnable = Runnable {
-                            longTriggered = true
-                            dismissKeyPreview()
-                            playFeedback(v)
-                            if (spec.shortcutAction != null) {
-                                executeShortcutAction(spec.shortcutAction)
-                            } else {
-                                showLongPressPopup(v, spec.longPressOptions, theme)
-                            }
-                        }.also { mainHandler.postDelayed(it, 320L) }
+                    vibrateKey()
+                    if (spec.action == KeyAction.CHAR && prefs.keyPopup) {
+                        showKeyPopup(v, spec.label, theme)
+                    }
+                    optionOriginX = ev.rawX
+                    if (spec.longPressOptions.isNotEmpty() || spec.shortcutAction != null) {
+                        mainHandler.postDelayed(longPressRunnable, 230L)
                     }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (longTriggered && abs(ev.x) > touchSlop * 2) {
-                        // popup handles its own clicks
+                    if (longPressTriggered && optionOptionViews.isNotEmpty()) {
+                        updateDragOptionSelection(ev.rawX, theme)
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    v.background = normalBg
-                    longRunnable?.let { mainHandler.removeCallbacks(it) }
-                    dismissKeyPreview()
-                    if (!longTriggered) {
-                        playFeedback(v)
-                        handleKeyTap(spec)
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    v.background = GradientDrawable().apply {
+                        setColor(normalBgColor)
+                        cornerRadius = if (isEnter) dpF(22f) else dpF(8f)
+                    }
+                    dismissKeyPopup()
+                    if (longPressTriggered) {
+                        executeSelectedDragOption()
+                        dismissOptionPopup()
+                    } else {
+                        performKeyAction(spec)
                     }
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    v.background = normalBg
-                    longRunnable?.let { mainHandler.removeCallbacks(it) }
-                    dismissKeyPreview()
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    v.background = GradientDrawable().apply {
+                        setColor(normalBgColor)
+                        cornerRadius = if (isEnter) dpF(22f) else dpF(8f)
+                    }
+                    dismissKeyPopup()
+                    dismissOptionPopup()
                     true
                 }
                 else -> false
             }
         }
-        return container
+        return frame
     }
 
-    private fun handleKeyTap(spec: KeySpec) {
+    private fun showKeyPopup(anchor: View, label: String, theme: KeyboardThemeSpec) {
+        dismissKeyPopup()
+        val tv = TextView(this).apply {
+            text = label
+            setTextColor(theme.keyText)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(theme.keyPressedBg)
+                cornerRadius = dpF(10f)
+                setStroke(dp(1), theme.borderColor)
+            }
+            elevation = dpF(8f)
+        }
+        val w = (anchor.width + dp(14)).coerceAtLeast(dp(44))
+        val h = dp(54)
+        val pw = PopupWindow(tv, w, h, false).apply {
+            isTouchable = false
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+        runCatching {
+            pw.showAsDropDown(anchor, -(w - anchor.width) / 2, -(anchor.height + h + dp(4)))
+            keyPopupWindow = pw
+        }
+    }
+
+    private fun dismissKeyPopup() {
+        runCatching { keyPopupWindow?.dismiss() }
+        keyPopupWindow = null
+    }
+
+    private fun showDragOptionPopup(
+        anchor: View,
+        options: List<String>,
+        shortcut: KeyAction?,
+        theme: KeyboardThemeSpec
+    ) {
+        dismissOptionPopup()
+        val displayItems = options.ifEmpty {
+            when (shortcut) {
+                KeyAction.COPY -> listOf("Copy")
+                KeyAction.PASTE -> listOf("Paste")
+                KeyAction.CUT -> listOf("Cut")
+                KeyAction.SELECT_ALL -> listOf("Select All")
+                KeyAction.UNDO -> listOf("Undo")
+                else -> emptyList()
+            }
+        }
+        if (displayItems.isEmpty()) return
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(theme.toolbarBg)
+                cornerRadius = dpF(14f)
+                setStroke(dp(1), theme.accent)
+            }
+            elevation = dpF(12f)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+
+        val tvs = mutableListOf<TextView>()
+        displayItems.forEachIndexed { idx, opt ->
+            val tv = TextView(this).apply {
+                text = opt
+                textSize = if (opt.length > 2) 12.5f else 18f
+                typeface = if (idx == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                gravity = Gravity.CENTER
+                setTextColor(if (idx == 0) theme.accentText else theme.keyText)
+                background = GradientDrawable().apply {
+                    setColor(if (idx == 0) theme.accent else Color.TRANSPARENT)
+                    cornerRadius = dpF(10f)
+                }
+                val minW = if (opt.length > 2) dp(64) else dp(40)
+                minimumWidth = minW
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+            }
+            tvs.add(tv)
+            row.addView(tv)
+        }
+
+        optionOptionViews = tvs
+        optionValues = displayItems
+        optionShortcut = shortcut
+        optionSelectedIdx = 0
+
+        row.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val pwW = row.measuredWidth
+        val pwH = row.measuredHeight
+        val pw = PopupWindow(row, pwW, pwH, false).apply {
+            isTouchable = false
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+        val loc = IntArray(2)
+        anchor.getLocationInWindow(loc)
+        val xOff = ((anchor.width - pwW) / 2).coerceIn(-loc[0] + dp(6), resources.displayMetrics.widthPixels - loc[0] - pwW - dp(6))
+        runCatching {
+            pw.showAsDropDown(anchor, xOff, -(anchor.height + pwH + dp(8)))
+            optionPopupWindow = pw
+        }
+    }
+
+    private fun updateDragOptionSelection(fingerRawX: Float, theme: KeyboardThemeSpec) {
+        val count = optionOptionViews.size
+        if (count <= 1) return
+        val delta = fingerRawX - optionOriginX
+        val stepPx = dpF(42f)
+        val idx = (Math.round(delta / stepPx)).coerceIn(0, count - 1)
+        if (idx == optionSelectedIdx) return
+        optionSelectedIdx = idx
+        optionOptionViews.forEachIndexed { i, tv ->
+            val sel = i == idx
+            tv.setTextColor(if (sel) theme.accentText else theme.keyText)
+            tv.typeface = if (sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            tv.background = GradientDrawable().apply {
+                setColor(if (sel) theme.accent else Color.TRANSPARENT)
+                cornerRadius = dpF(10f)
+            }
+        }
+        vibrateKey()
+    }
+
+    private fun executeSelectedDragOption() {
+        val idx = optionSelectedIdx
+        if (idx < 0 || idx >= optionValues.size) return
+        val chosen = optionValues[idx]
+        val ic = currentInputConnection ?: return
+        when (chosen) {
+            "Copy" -> performShortcut(KeyAction.COPY, ic)
+            "Paste" -> performShortcut(KeyAction.PASTE, ic)
+            "Cut" -> performShortcut(KeyAction.CUT, ic)
+            "Select All" -> performShortcut(KeyAction.SELECT_ALL, ic)
+            "Undo" -> performShortcut(KeyAction.UNDO, ic)
+            else -> {
+                ic.commitText(chosen, 1)
+                updateSuggestions()
+            }
+        }
+    }
+
+    private fun dismissOptionPopup() {
+        runCatching { optionPopupWindow?.dismiss() }
+        optionPopupWindow = null
+        optionOptionViews = emptyList()
+        optionValues = emptyList()
+        optionShortcut = null
+        optionSelectedIdx = -1
+    }
+
+    private fun performKeyAction(spec: KeySpec) {
+        val ic = currentInputConnection ?: return
         when (spec.action) {
             KeyAction.CHAR -> {
-                val out = spec.output
-                currentInputConnection?.commitText(out, 1)
-                if (out == " " || out == "." || out == "।" || out == "!" || out == "?" || out == ",") {
-                    if (currentWordCache.isNotBlank()) dictEngine.recordWord(currentWordCache)
-                    currentWordCache = ""
-                } else {
-                    currentWordCache += out
-                }
-                if (shifted && !capsLock) {
+                ic.commitText(spec.output, 1)
+                if (shifted && !capsLock && page == KbdPage.ALPHA) {
                     shifted = false
+                    renderCurrentView()
                 }
-                renderCurrentView()
+                updateSuggestions()
             }
             KeyAction.SHIFT -> {
-                val now = System.currentTimeMillis()
-                if (now - lastShiftTapMs < 320L) {
-                    capsLock = !capsLock
-                    shifted = capsLock
+                if (shifted && !capsLock) {
+                    capsLock = true
+                } else if (capsLock) {
+                    capsLock = false
+                    shifted = false
                 } else {
-                    if (capsLock) {
-                        capsLock = false
-                        shifted = false
-                    } else {
-                        shifted = !shifted
-                    }
+                    shifted = true
                 }
-                lastShiftTapMs = now
                 renderCurrentView()
             }
-            KeyAction.BACKSPACE -> handleBackspace()
-            KeyAction.ENTER -> handleEnter()
-            KeyAction.SPACE -> handleSpaceTap()
-            KeyAction.SYMBOLS -> { page = KbdPage.SYMBOLS_1; renderCurrentView() }
-            KeyAction.SYMBOLS_2 -> { page = KbdPage.SYMBOLS_2; renderCurrentView() }
-            KeyAction.ALPHA -> { page = KbdPage.ALPHA; renderCurrentView() }
-            KeyAction.EMOJI -> { panel = KbdPanel.EMOJI; renderCurrentView() }
-            KeyAction.GLOBE -> {
-                val next = prefs.cycleNextLanguage(1)
-                shifted = false
-                capsLock = false
-                currentWordCache = ""
-                showStatusBadge(next.displayLabel)
+            KeyAction.ENTER -> handleEnter(ic)
+            KeyAction.SYMBOLS -> {
+                page = KbdPage.SYMBOLS_1
+                renderCurrentView()
+            }
+            KeyAction.SYMBOLS_2 -> {
+                page = KbdPage.SYMBOLS_2
+                renderCurrentView()
+            }
+            KeyAction.NUMPAD -> {
+                page = KbdPage.NUMPAD
+                renderCurrentView()
+            }
+            KeyAction.ALPHA -> {
+                page = KbdPage.ALPHA
+                renderCurrentView()
+            }
+            KeyAction.EMOJI -> {
+                panel = KbdPanel.EMOJI
                 renderCurrentView()
             }
             KeyAction.COPY, KeyAction.PASTE, KeyAction.CUT, KeyAction.SELECT_ALL, KeyAction.UNDO -> {
-                executeShortcutAction(spec.action)
-            }
-        }
-    }
-
-    private fun handleSpaceTap() {
-        val ic = currentInputConnection ?: return
-        if (prefs.autocorrect && currentWordCache.length >= 3 && page == KbdPage.ALPHA) {
-            val top = dictEngine.suggest(currentWordCache, prefs.currentLanguage, false, 1).firstOrNull()
-            if (top != null && top.equals(currentWordCache, ignoreCase = false).not() &&
-                currentWordCache.length >= 4 && !top.startsWith(currentWordCache, ignoreCase = true)
-            ) {
-                replaceCurrentWord(top)
-                return
-            }
-        }
-        if (currentWordCache.isNotBlank()) {
-            dictEngine.recordWord(currentWordCache)
-            currentWordCache = ""
-        }
-        ic.commitText(" ", 1)
-        renderCurrentView()
-    }
-
-    private fun handleBackspace() {
-        val ic = currentInputConnection ?: return
-        val selected = ic.getSelectedText(0)
-        if (!selected.isNullOrEmpty()) {
-            ic.commitText("", 1)
-        } else {
-            val before = ic.getTextBeforeCursor(2, 0)
-            if (!before.isNullOrEmpty()) {
-                val cp = Character.codePointBefore(before, before.length)
-                ic.deleteSurroundingText(Character.charCount(cp), 0)
-            } else {
-                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
-                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
-            }
-        }
-        updateCurrentWordFromCursor()
-        renderToolbar()
-    }
-
-    private fun handleEnter() {
-        val ic = currentInputConnection ?: return
-        val info = currentInputEditorInfo
-        val actionId = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
-        if (currentWordCache.isNotBlank()) {
-            dictEngine.recordWord(currentWordCache)
-            currentWordCache = ""
-        }
-        if (actionId != EditorInfo.IME_ACTION_NONE && actionId != EditorInfo.IME_ACTION_UNSPECIFIED &&
-            (info?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE == 0
-        ) {
-            ic.performEditorAction(actionId)
-        } else {
-            ic.commitText("\n", 1)
-        }
-        renderToolbar()
-    }
-
-    private fun executeShortcutAction(action: KeyAction) {
-        val ic = currentInputConnection ?: return
-        when (action) {
-            KeyAction.COPY -> {
-                val ok = ic.performContextMenuAction(android.R.id.copy)
-                showStatusBadge(if (ok) "Copied ✓" else "Select text first")
-            }
-            KeyAction.CUT -> {
-                val ok = ic.performContextMenuAction(android.R.id.cut)
-                showStatusBadge(if (ok) "Cut ✓" else "Select text first")
-            }
-            KeyAction.PASTE -> {
-                val ok = ic.performContextMenuAction(android.R.id.paste)
-                if (!ok) {
-                    val txt = clipboardManager?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
-                    if (txt.isNotEmpty()) {
-                        ic.commitText(txt, 1)
-                        showStatusBadge("Pasted ✓")
-                    } else {
-                        showStatusBadge("Clipboard empty")
-                    }
-                } else {
-                    showStatusBadge("Pasted ✓")
-                }
-            }
-            KeyAction.SELECT_ALL -> {
-                ic.performContextMenuAction(android.R.id.selectAll)
-                showStatusBadge("Selected All")
-            }
-            KeyAction.UNDO -> {
-                ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))
-                ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))
-                showStatusBadge("Undo ↶")
+                performShortcut(spec.action, ic)
             }
             else -> Unit
         }
     }
 
-    private fun replaceCurrentWord(replacement: String) {
-        val ic = currentInputConnection ?: return
-        val len = currentWordCache.length
-        if (len > 0) {
-            ic.deleteSurroundingText(len, 0)
+    private fun performShortcut(action: KeyAction, ic: InputConnection) {
+        when (action) {
+            KeyAction.COPY -> {
+                ic.performContextMenuAction(android.R.id.copy)
+                Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+            }
+            KeyAction.CUT -> {
+                ic.performContextMenuAction(android.R.id.cut)
+                Toast.makeText(this, "Cut", Toast.LENGTH_SHORT).show()
+            }
+            KeyAction.PASTE -> {
+                val ok = ic.performContextMenuAction(android.R.id.paste)
+                if (!ok) {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val txt = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                    if (txt.isNotEmpty()) ic.commitText(txt, 1)
+                }
+                Toast.makeText(this, "Pasted", Toast.LENGTH_SHORT).show()
+            }
+            KeyAction.SELECT_ALL -> {
+                ic.performContextMenuAction(android.R.id.selectAll)
+            }
+            KeyAction.UNDO -> {
+                val ok = ic.performContextMenuAction(android.R.id.undo)
+                if (!ok) {
+                    val now = SystemClock.uptimeMillis()
+                    ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))
+                    ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))
+                }
+            }
+            else -> Unit
         }
-        ic.commitText("$replacement ", 1)
-        dictEngine.recordWord(replacement)
-        currentWordCache = ""
-        renderToolbar()
     }
 
-    private fun commitTextWithSpace(text: String) {
-        currentInputConnection?.commitText(text, 1)
-        currentWordCache = ""
-        renderToolbar()
+    private fun handleSpacePress() {
+        val ic = currentInputConnection ?: return
+        val word = currentWordBeforeCursor()
+        if (word.length >= 2) {
+            dictEngine.recordWord(word)
+            if (prefs.autocorrect) {
+                val best = dictEngine.suggest(word, prefs.currentLanguage, prefs.multilingualSuggestions, 1).firstOrNull()
+                if (best != null && !best.equals(word, ignoreCase = true) && best.length <= word.length + 2) {
+                    replaceCurrentWord(best)
+                    return
+                }
+            }
+        }
+        ic.commitText(" ", 1)
+        updateSuggestions()
     }
 
-    private fun updateCurrentWordFromCursor() {
-        val before = currentInputConnection?.getTextBeforeCursor(32, 0)?.toString().orEmpty()
-        val m = before.takeLastWhile { !it.isWhitespace() && it !in ",.?!।;:()[]{}\"'" }
-        currentWordCache = m
+    private fun handleEnter(ic: InputConnection) {
+        val action = currentImeAction
+        if (action == EditorInfo.IME_ACTION_SEARCH ||
+            action == EditorInfo.IME_ACTION_SEND ||
+            action == EditorInfo.IME_ACTION_GO ||
+            action == EditorInfo.IME_ACTION_DONE
+        ) {
+            if (!ic.performEditorAction(action)) {
+                ic.commitText("\n", 1)
+            }
+        } else {
+            ic.commitText("\n", 1)
+        }
+    }
+
+    private fun deleteOneChar() {
+        val ic = currentInputConnection ?: return
+        val sel = ic.getSelectedText(0)
+        if (!sel.isNullOrEmpty()) {
+            ic.commitText("", 1)
+        } else {
+            ic.deleteSurroundingText(1, 0)
+        }
+        updateSuggestions()
+    }
+
+    private fun startBackspaceRepeat() {
+        cancelRepeat()
+        val r = object : Runnable {
+            override fun run() {
+                deleteOneChar()
+                mainHandler.postDelayed(this, 60L)
+            }
+        }
+        backspaceRepeatRunnable = r
+        mainHandler.postDelayed(r, 360L)
+    }
+
+    private fun cancelRepeat() {
+        backspaceRepeatRunnable?.let { mainHandler.removeCallbacks(it) }
+        backspaceRepeatRunnable = null
     }
 
     private fun moveCursor(delta: Int) {
         val ic = currentInputConnection ?: return
         val keyCode = if (delta < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
-        val meta = if (selectingActive) KeyEvent.META_SHIFT_ON else 0
-        repeat(abs(delta).coerceAtMost(6)) {
-            ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, meta))
-            ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, keyCode, 0, meta))
-        }
-    }
-
-    private fun showKeyPreview(anchor: View, label: String, theme: KeyboardThemeSpec) {
-        dismissKeyPreview()
-        val tv = TextView(this).apply {
-            text = label
-            textSize = 24f * prefs.fontScale
-            gravity = Gravity.CENTER
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(theme.keyText)
-            background = GradientDrawable().apply {
-                setColor(theme.keyBg)
-                setStroke(dp(1), theme.accent)
-                cornerRadius = dpF(12f)
-            }
-            elevation = dpF(8f)
-        }
-        val pw = PopupWindow(tv, dp(52), dp(54), false).apply {
-            isTouchable = false
-            isClippingEnabled = false
-        }
-        runCatching {
-            pw.showAsDropDown(anchor, (anchor.width - dp(52)) / 2, -anchor.height - dp(58))
-            keyPopup = pw
-        }
-    }
-
-    private fun dismissKeyPreview() {
-        runCatching { keyPopup?.dismiss() }
-        keyPopup = null
-    }
-
-    private fun showLongPressPopup(anchor: View, options: List<String>, theme: KeyboardThemeSpec) {
-        runCatching { longPressPopup?.dismiss() }
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = GradientDrawable().apply {
-                setColor(theme.keyBg)
-                setStroke(dp(2), theme.accent)
-                cornerRadius = dpF(14f)
-            }
-            elevation = dpF(12f)
-        }
-        options.forEach { opt ->
-            val tv = TextView(this).apply {
-                text = opt
-                textSize = 16f
-                gravity = Gravity.CENTER
-                setTextColor(theme.keyText)
-                setPadding(dp(11), dp(7), dp(11), dp(7))
-                setOnClickListener {
-                    playFeedback(this)
-                    when (opt) {
-                        "Copy" -> executeShortcutAction(KeyAction.COPY)
-                        "Paste" -> executeShortcutAction(KeyAction.PASTE)
-                        "Cut" -> executeShortcutAction(KeyAction.CUT)
-                        "Select All" -> executeShortcutAction(KeyAction.SELECT_ALL)
-                        "Undo" -> executeShortcutAction(KeyAction.UNDO)
-                        else -> {
-                            currentInputConnection?.commitText(opt, 1)
-                            currentWordCache += opt
-                            renderToolbar()
-                        }
-                    }
-                    longPressPopup?.dismiss()
-                }
-            }
-            row.addView(tv)
-        }
-        val pw = PopupWindow(row, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
-            isOutsideTouchable = true
-        }
-        runCatching {
-            pw.showAsDropDown(anchor, -dp(24), -anchor.height - dp(52))
-            longPressPopup = pw
-        }
-    }
-
-    private fun showStatusBadge(text: String) {
-        statusToastText = text
-        clearStatusRunnable?.let { mainHandler.removeCallbacks(it) }
-        renderToolbar()
-        clearStatusRunnable = Runnable {
-            statusToastText = null
-            renderToolbar()
-        }.also { mainHandler.postDelayed(it, 1300L) }
-    }
-
-    private fun playFeedback(v: View) {
-        if (prefs.hapticFeedback) {
-            runCatching { v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
-        }
-        if (prefs.soundOnKeypress) {
-            runCatching {
-                val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                am?.playSoundEffect(AudioManager.FX_KEY_CLICK, 0.35f)
-            }
-        }
-    }
-
-    // ==================== GBOARD-STYLE MORE TOOLS GRID (Image 3) ====================
-    private fun renderMoreToolsPanel(body: LinearLayout) {
-        val theme = currentTheme()
-        val mode = prefs.layoutMode
-        val tools = listOf(
-            Triple("🎨", "Theme") { panel = KbdPanel.THEME_PICKER; renderCurrentView() },
-            Triple("📋", "Clipboard") { panel = KbdPanel.CLIPBOARD; renderCurrentView() },
-            Triple("⟨I⟩", "Text Edit") { panel = KbdPanel.TEXT_EDIT; renderCurrentView() },
-            Triple("⇔", if (mode == KeyboardLayoutMode.SPLIT) "Normal" else "Split") {
-                prefs.layoutMode = if (mode == KeyboardLayoutMode.SPLIT) KeyboardLayoutMode.NORMAL else KeyboardLayoutMode.SPLIT
-                panel = KbdPanel.KEYS
-                rebuildShell()
-            },
-            Triple("◧", if (mode == KeyboardLayoutMode.ONE_HANDED_LEFT || mode == KeyboardLayoutMode.ONE_HANDED_RIGHT) "Full Size" else "One-handed") {
-                prefs.layoutMode = if (mode == KeyboardLayoutMode.ONE_HANDED_LEFT || mode == KeyboardLayoutMode.ONE_HANDED_RIGHT) {
-                    KeyboardLayoutMode.NORMAL
-                } else {
-                    KeyboardLayoutMode.ONE_HANDED_RIGHT
-                }
-                panel = KbdPanel.KEYS
-                rebuildShell()
-            },
-            Triple("⧉", if (mode == KeyboardLayoutMode.FLOATING) "Dock" else "Floating") {
-                prefs.layoutMode = if (mode == KeyboardLayoutMode.FLOATING) KeyboardLayoutMode.NORMAL else KeyboardLayoutMode.FLOATING
-                panel = KbdPanel.KEYS
-                rebuildShell()
-            },
-            Triple("✨", "Kitchen") { panel = KbdPanel.EMOJI_KITCHEN; renderCurrentView() },
-            Triple("文A", "Translate") { panel = KbdPanel.TRANSLATE; renderCurrentView() },
-            Triple("⚙", "Settings") {
-                val intent = Intent(this, MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    putExtra("extra_open_keyboard_settings", true)
-                }
-                startActivity(intent)
-            }
-        )
-
-        val grid = GridLayout(this).apply {
-            columnCount = 3
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(236)
-            )
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-        }
-        tools.forEach { (icon, title, onClick) ->
-            val cell = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                layoutParams = GridLayout.LayoutParams().apply {
-                    width = 0
-                    height = dp(74)
-                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                }
-                setOnClickListener {
-                    playFeedback(this)
-                    onClick()
-                }
-            }
-            val circle = TextView(this).apply {
-                text = icon
-                textSize = 20f
-                gravity = Gravity.CENTER
-                setTextColor(theme.keyText)
-                background = GradientDrawable().apply {
-                    setColor(theme.keyBg)
-                    cornerRadius = dpF(26f)
-                    setStroke(dp(1), theme.borderColor)
-                }
-                layoutParams = LinearLayout.LayoutParams(dp(46), dp(46))
-            }
-            val label = TextView(this).apply {
-                text = title
-                textSize = 11.5f
-                setTextColor(theme.keyText)
-                gravity = Gravity.CENTER
-                setPadding(0, dp(4), 0, 0)
-            }
-            cell.addView(circle)
-            cell.addView(label)
-            grid.addView(cell)
-        }
-        body.addView(grid)
-    }
-
-    // ==================== EMOJI PANEL ====================
-    private fun renderEmojiPanel(body: LinearLayout) {
-        val theme = currentTheme()
-        val tabs = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36))
-        }
-        KeyboardEmojiData.CATEGORIES.forEachIndexed { idx, cat ->
-            val tv = TextView(this).apply {
-                text = cat.icon
-                textSize = 18f
-                gravity = Gravity.CENTER
-                background = if (idx == emojiCategoryIndex) GradientDrawable().apply {
-                    setColor(Color.argb(55, Color.red(theme.accent), Color.green(theme.accent), Color.blue(theme.accent)))
-                    cornerRadius = dpF(10f)
-                } else null
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-                setOnClickListener {
-                    emojiCategoryIndex = idx
-                    renderCurrentView()
-                }
-            }
-            tabs.addView(tv)
-        }
-        tabs.addView(toolbarIconBtn("⌫", theme, false) { handleBackspace() })
-        body.addView(tabs)
-
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(200))
-        }
-        val grid = GridLayout(this).apply {
-            columnCount = 8
-            setPadding(dp(4), dp(4), dp(4), dp(8))
-        }
-        val list = KeyboardEmojiData.CATEGORIES[emojiCategoryIndex].emojis
-        val filtered = if (emojiSearchQuery.isBlank()) list else list
-        filtered.forEach { emoji ->
-            val tv = TextView(this).apply {
-                text = emoji
-                textSize = 24f * prefs.emojiScale
-                gravity = Gravity.CENTER
-                layoutParams = GridLayout.LayoutParams().apply {
-                    width = 0
-                    height = dp((40 * prefs.emojiScale).toInt())
-                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                }
-                setOnClickListener {
-                    playFeedback(this)
-                    currentInputConnection?.commitText(emoji, 1)
-                }
-            }
-            grid.addView(tv)
-        }
-        scroll.addView(grid)
-        body.addView(scroll)
-    }
-
-    // ==================== EMOJI KITCHEN (MIX 2 EMOJIS) ====================
-    private fun renderEmojiKitchenPanel(body: LinearLayout) {
-        val theme = currentTheme()
-        val topRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-        }
-        val leftView = TextView(this).apply { text = kitchenLeft; textSize = 30f; setPadding(dp(12), dp(2), dp(12), dp(2)) }
-        val plus = TextView(this).apply { text = "+"; textSize = 22f; setTextColor(theme.accent) }
-        val rightView = TextView(this).apply { text = kitchenRight; textSize = 30f; setPadding(dp(12), dp(2), dp(12), dp(2)) }
-        val sendBtn = TextView(this).apply {
-            text = "Send Sticker"
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(theme.accentText)
-            background = GradientDrawable().apply { setColor(theme.accent); cornerRadius = dpF(14f) }
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            setOnClickListener {
-                playFeedback(this)
-                sendKitchenSticker(kitchenLeft, kitchenRight)
-            }
-        }
-        topRow.addView(leftView)
-        topRow.addView(plus)
-        topRow.addView(rightView)
-        topRow.addView(sendBtn)
-        body.addView(topRow)
-
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(164))
-        }
-        val grid = GridLayout(this).apply {
-            columnCount = 7
-            setPadding(dp(6), dp(4), dp(6), dp(8))
-        }
-        var pickLeftNext = true
-        KeyboardEmojiData.KITCHEN_BASE.forEach { emoji ->
-            val tv = TextView(this).apply {
-                text = emoji
-                textSize = 25f
-                gravity = Gravity.CENTER
-                layoutParams = GridLayout.LayoutParams().apply {
-                    width = 0
-                    height = dp(42)
-                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                }
-                setOnClickListener {
-                    playFeedback(this)
-                    if (pickLeftNext) kitchenLeft = emoji else kitchenRight = emoji
-                    pickLeftNext = !pickLeftNext
-                    leftView.text = kitchenLeft
-                    rightView.text = kitchenRight
-                }
-            }
-            grid.addView(tv)
-        }
-        scroll.addView(grid)
-        body.addView(scroll)
-    }
-
-    private fun sendKitchenSticker(left: String, right: String) {
-        ioExecutor.execute {
-            val file = KeyboardEmojiData.renderEmojiKitchenCombo(this, left, right)
-            mainHandler.post {
-                val sent = commitImageFile(file, "Emoji Kitchen $left+$right", "$left$right")
-                showStatusBadge(if (sent) "Sticker sent!" else "Inserted $left$right")
-            }
-        }
-    }
-
-    // ==================== STICKERS PANEL ====================
-    private fun renderStickersPanel(body: LinearLayout) {
-        val theme = currentTheme()
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(236))
-        }
-        val grid = GridLayout(this).apply {
-            columnCount = 3
-            setPadding(dp(8), dp(6), dp(8), dp(8))
-        }
-        KeyboardEmojiData.STICKERS.forEach { spec ->
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(spec.startColor, spec.endColor)
-                ).apply { cornerRadius = dpF(14f) }
-                setPadding(dp(8), dp(10), dp(8), dp(10))
-                layoutParams = GridLayout.LayoutParams().apply {
-                    width = 0
-                    height = dp(78)
-                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                    setMargins(dp(4), dp(4), dp(4), dp(4))
-                }
-                setOnClickListener {
-                    playFeedback(this)
-                    ioExecutor.execute {
-                        val file = KeyboardEmojiData.renderStickerPng(this@MyHelperInputMethodService, spec)
-                        mainHandler.post {
-                            val sent = commitImageFile(file, spec.label, "${spec.emoji} ${spec.label} ${spec.sub}")
-                            showStatusBadge(if (sent) "Sticker sent!" else "Inserted text")
-                        }
-                    }
-                }
-            }
-            card.addView(TextView(this).apply { text = spec.emoji; textSize = 20f; gravity = Gravity.CENTER })
-            card.addView(TextView(this).apply {
-                text = spec.label; textSize = 12f; typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.WHITE); gravity = Gravity.CENTER; maxLines = 1
-            })
-            grid.addView(card)
-        }
-        scroll.addView(grid)
-        body.addView(scroll)
-    }
-
-    private fun commitImageFile(file: File, description: String, fallbackText: String): Boolean {
-        val ic = currentInputConnection ?: return false
-        val info = currentInputEditorInfo ?: return false
-        val mimeTypes = EditorInfoCompat.getContentMimeTypes(info)
-        val supportsPng = mimeTypes.any { it.equals("image/png", true) || it.equals("image/*", true) }
-        if (supportsPng) {
-            return runCatching {
-                val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-                val contentInfo = InputContentInfoCompat(
-                    uri,
-                    android.content.ClipDescription(description, arrayOf("image/png")),
-                    null
-                )
-                InputConnectionCompat.commitContent(
-                    ic,
-                    info,
-                    contentInfo,
-                    InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
-                    null
-                )
-            }.getOrDefault(false).also { ok ->
-                if (!ok) ic.commitText(fallbackText, 1)
-            }
-        }
-        ic.commitText(fallbackText, 1)
-        return false
-    }
-
-    // ==================== GIF PANEL ====================
-    private fun renderGifPanel(body: LinearLayout) {
-        val theme = currentTheme()
-        val chips = listOf("Love", "Funny", "Salaam", "Thanks", "Celebrate", "Morning", "Good Night", "Sad", "Wow")
-        val row = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-        }
-        val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        chips.forEach { term ->
-            val tv = TextView(this).apply {
-                text = term
-                textSize = 12f
-                setTextColor(theme.keyText)
-                background = GradientDrawable().apply {
-                    setColor(theme.keyBg); cornerRadius = dpF(14f)
-                    setStroke(dp(1), theme.borderColor)
-                }
-                setPadding(dp(12), dp(6), dp(12), dp(6))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(6) }
-                setOnClickListener {
-                    gifQueryText = term
-                    openGifSearchInBrowser(term)
-                }
-            }
-            chipRow.addView(tv)
-        }
-        row.addView(chipRow)
-        body.addView(row)
-
-        val infoText = TextView(this).apply {
-            text = "Tap a mood to browse animated GIFs, or send instant reaction stickers:"
-            textSize = 11f
-            setTextColor(theme.keyHintText)
-            setPadding(dp(10), dp(2), dp(10), dp(6))
-        }
-        body.addView(infoText)
-
-        // Reuse instant crisp sticker cards below GIF search chips!
-        renderStickersPanel(body)
-    }
-
-    private fun openGifSearchInBrowser(query: String) {
-        runCatching {
-            val encoded = URLEncoder.encode(query, "UTF-8")
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://tenor.com/search/$encoded-gifs")).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(intent)
-        }
-    }
-
-    // ==================== CLIPBOARD MANAGER (WITH PINNING) ====================
-    private fun renderClipboardPanel(body: LinearLayout) {
-        val theme = currentTheme()
-        val items = prefs.getClipboardItems()
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-        }
-        header.addView(TextView(this).apply {
-            text = "${items.size} saved clips"
-            textSize = 11.5f
-            setTextColor(theme.keyHintText)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        if (items.any { !it.pinned }) {
-            header.addView(TextView(this).apply {
-                text = "Clear unpinned"
-                textSize = 11.5f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(theme.accent)
-                setOnClickListener {
-                    prefs.clearUnpinnedClipboard()
-                    renderCurrentView()
-                }
-            })
-        }
-        body.addView(header)
-
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(200))
-        }
-        val listCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(2), dp(8), dp(8))
-        }
-        if (items.isEmpty()) {
-            listCol.addView(TextView(this).apply {
-                text = "Copied texts will appear here. Hold C to Copy or V to Paste!"
-                textSize = 12.5f
-                setTextColor(theme.keyHintText)
-                gravity = Gravity.CENTER
-                setPadding(dp(12), dp(28), dp(12), dp(28))
-            })
+        if (selectMode) {
+            ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, KeyEvent.META_SHIFT_ON))
+            ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, keyCode, 0, KeyEvent.META_SHIFT_ON))
         } else {
-            items.forEach { clip ->
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = GradientDrawable().apply {
-                        setColor(theme.keyBg)
-                        cornerRadius = dpF(12f)
-                        if (clip.pinned) setStroke(dp(1), theme.accent)
-                    }
-                    setPadding(dp(10), dp(8), dp(6), dp(8))
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = dp(6) }
-                }
-                row.addView(TextView(this).apply {
-                    text = clip.text
-                    textSize = 12.5f
-                    maxLines = 2
-                    setTextColor(theme.keyText)
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    setOnClickListener {
-                        playFeedback(this)
-                        currentInputConnection?.commitText(clip.text, 1)
-                        showStatusBadge("Pasted ✓")
-                    }
-                })
-                row.addView(toolbarIconBtn(if (clip.pinned) "📌" else "📍", theme, clip.pinned) {
-                    prefs.togglePinClipboard(clip.text)
-                    renderCurrentView()
-                })
-                row.addView(toolbarIconBtn("✕", theme, false) {
-                    prefs.deleteClipboard(clip.text)
-                    renderCurrentView()
-                })
-                listCol.addView(row)
-            }
-        }
-        scroll.addView(listCol)
-        body.addView(scroll)
-    }
-
-    // ==================== TEXT EDITING PAD ====================
-    private fun renderTextEditPanel(body: LinearLayout) {
-        val theme = currentTheme()
-        val grid = GridLayout(this).apply {
-            columnCount = 4
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(224))
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-        }
-        fun btn(label: String, active: Boolean = false, onClick: () -> Unit): TextView {
-            return TextView(this).apply {
-                text = label
-                textSize = 13f
-                gravity = Gravity.CENTER
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(if (active) theme.accentText else theme.keyText)
-                background = GradientDrawable().apply {
-                    setColor(if (active) theme.accent else theme.keyBg)
-                    cornerRadius = dpF(12f)
-                }
-                layoutParams = GridLayout.LayoutParams().apply {
-                    width = 0
-                    height = dp(48)
-                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                    setMargins(dp(4), dp(4), dp(4), dp(4))
-                }
-                setOnClickListener {
-                    playFeedback(this)
-                    onClick()
-                }
-            }
-        }
-
-        grid.addView(btn("⇤ Start") { currentInputConnection?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MOVE_HOME)) })
-        grid.addView(btn("↑") { currentInputConnection?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP)) })
-        grid.addView(btn("End ⇥") { currentInputConnection?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MOVE_END)) })
-        grid.addView(btn("Select All") { executeShortcutAction(KeyAction.SELECT_ALL) })
-
-        grid.addView(btn("←") { moveCursor(-1) })
-        grid.addView(btn(if (selectingActive) "Select ON" else "Select", active = selectingActive) {
-            selectingActive = !selectingActive
-            renderCurrentView()
-        })
-        grid.addView(btn("→") { moveCursor(1) })
-        grid.addView(btn("⌫ Del") { handleBackspace() })
-
-        grid.addView(btn("Copy") { executeShortcutAction(KeyAction.COPY) })
-        grid.addView(btn("↓") { currentInputConnection?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)) })
-        grid.addView(btn("Cut") { executeShortcutAction(KeyAction.CUT) })
-        grid.addView(btn("Paste") { executeShortcutAction(KeyAction.PASTE) })
-
-        grid.addView(btn("Undo") { executeShortcutAction(KeyAction.UNDO) })
-        grid.addView(btn("Clip") { panel = KbdPanel.CLIPBOARD; renderCurrentView() })
-        grid.addView(btn("Done") { panel = KbdPanel.KEYS; renderCurrentView() })
-        grid.addView(btn("↵") { handleEnter() })
-
-        body.addView(grid)
-    }
-
-    // ==================== REAL-TIME TRANSLATE BAR ====================
-    private fun renderTranslatePanel(body: LinearLayout) {
-        val theme = currentTheme()
-        val langBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-        }
-        listOf("en" to "English", "bn" to "বাংলা", "ar" to "العربية", "hi" to "हिन्दी").forEach { (code, name) ->
-            val selected = prefs.translateTargetLang == code
-            val chip = TextView(this).apply {
-                text = "→ $name"
-                textSize = 11.5f
-                typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                setTextColor(if (selected) theme.accentText else theme.keyText)
-                background = GradientDrawable().apply {
-                    setColor(if (selected) theme.accent else theme.keyBg)
-                    cornerRadius = dpF(12f)
-                }
-                setPadding(dp(9), dp(5), dp(9), dp(5))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(6) }
-                setOnClickListener {
-                    prefs.translateTargetLang = code
-                    if (translateInputText.isNotBlank()) runLiveTranslate(translateInputText)
-                    renderCurrentView()
-                }
-            }
-            langBar.addView(chip)
-        }
-        body.addView(langBar)
-
-        val textToTranslate = currentInputConnection?.getSelectedText(0)?.toString().orEmpty()
-            .ifBlank { currentInputConnection?.getTextBeforeCursor(200, 0)?.toString().orEmpty().trim() }
-        if (textToTranslate.isNotBlank()) translateInputText = textToTranslate
-
-        val preview = TextView(this).apply {
-            text = if (translateOutput.isNotBlank()) {
-                translateOutput
-            } else if (translateInputText.isNotBlank()) {
-                "Tap Translate for:\n\"${translateInputText.take(80)}\""
-            } else {
-                "Type text in any app (or select it), then tap Translate!"
-            }
-            textSize = 13.5f
-            setTextColor(theme.keyText)
-            background = GradientDrawable().apply {
-                setColor(theme.keyBg); cornerRadius = dpF(12f)
-            }
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(104)).apply {
-                setMargins(dp(8), dp(4), dp(8), dp(6))
-            }
-        }
-        body.addView(preview)
-
-        val btnRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(8), dp(2), dp(8), dp(10))
-        }
-        val trBtn = TextView(this).apply {
-            text = "Translate"
-            gravity = Gravity.CENTER
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(theme.accentText)
-            background = GradientDrawable().apply { setColor(theme.accent); cornerRadius = dpF(12f) }
-            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) }
-            setOnClickListener {
-                playFeedback(this)
-                if (translateInputText.isNotBlank()) runLiveTranslate(translateInputText)
-                else showStatusBadge("Type text first")
-            }
-        }
-        val insertBtn = TextView(this).apply {
-            text = "Insert"
-            gravity = Gravity.CENTER
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(theme.keyText)
-            background = GradientDrawable().apply {
-                setColor(theme.keyBg); cornerRadius = dpF(12f); setStroke(dp(1), theme.borderColor)
-            }
-            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
-            setOnClickListener {
-                playFeedback(this)
-                if (translateOutput.isNotBlank()) {
-                    currentInputConnection?.commitText(translateOutput, 1)
-                    panel = KbdPanel.KEYS
-                    renderCurrentView()
-                }
-            }
-        }
-        btnRow.addView(trBtn)
-        btnRow.addView(insertBtn)
-        body.addView(btnRow)
-    }
-
-    private fun runLiveTranslate(text: String) {
-        val target = prefs.translateTargetLang
-        showStatusBadge("Translating…")
-        ioExecutor.execute {
-            val out = runCatching {
-                val enc = URLEncoder.encode(text, "UTF-8")
-                val conn = URL("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$target&dt=t&q=$enc")
-                    .openConnection() as HttpURLConnection
-                conn.connectTimeout = 7000
-                conn.readTimeout = 7000
-                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                conn.disconnect()
-                val arr = JSONArray(body).optJSONArray(0) ?: return@runCatching ""
-                buildString {
-                    for (i in 0 until arr.length()) {
-                        append(arr.optJSONArray(i)?.optString(0).orEmpty())
-                    }
-                }.trim()
-            }.getOrDefault("")
-            mainHandler.post {
-                translateOutput = out.ifBlank { "Translation failed — check internet." }
-                statusToastText = null
-                renderCurrentView()
-            }
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
         }
     }
 
-    // ==================== QUICK GOOGLE SEARCH PANEL ====================
-    private fun renderSearchPanel(body: LinearLayout) {
-        val theme = currentTheme()
-        val selectedOrBefore = currentInputConnection?.getSelectedText(0)?.toString().orEmpty()
-            .ifBlank { currentInputConnection?.getTextBeforeCursor(60, 0)?.toString().orEmpty().trim() }
-        if (selectedOrBefore.isNotBlank()) searchInputText = selectedOrBefore
-
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(14))
+    private fun currentWordBeforeCursor(): String {
+        val before = currentInputConnection?.getTextBeforeCursor(32, 0)?.toString().orEmpty()
+        if (before.isEmpty()) return ""
+        val sb = StringBuilder()
+        for (i in before.length - 1 downTo 0) {
+            val ch = before[i]
+            if (ch.isWhitespace() || ch in ".,!?;:()[]{}।،\"'") break
+            sb.append(ch)
         }
-        col.addView(TextView(this).apply {
-            text = if (searchInputText.isNotBlank()) "Search Google for:\n\"$searchInputText\"" else "Type or select text, then search Google directly."
-            textSize = 14f
-            setTextColor(theme.keyText)
-            background = GradientDrawable().apply { setColor(theme.keyBg); cornerRadius = dpF(14f) }
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(100)).apply {
-                bottomMargin = dp(10)
-            }
-        })
-        col.addView(TextView(this).apply {
-            text = "Open Google Search"
-            gravity = Gravity.CENTER
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(theme.accentText)
-            background = GradientDrawable().apply { setColor(theme.accent); cornerRadius = dpF(14f) }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46))
-            setOnClickListener {
-                playFeedback(this)
-                val q = searchInputText.ifBlank { "hello" }
-                runCatching {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${URLEncoder.encode(q, "UTF-8")}")).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    startActivity(intent)
-                }
-            }
-        })
-        body.addView(col)
+        return sb.reverse().toString()
     }
 
-    // ==================== QUICK THEME PICKER ====================
-    private fun renderThemePickerPanel(body: LinearLayout) {
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(224))
-        }
-        val grid = GridLayout(this).apply {
-            columnCount = 3
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-        }
-        KeyboardThemes.ALL.forEach { t ->
-            val selected = t.id == prefs.themeId
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    setColor(t.bg)
-                    cornerRadius = dpF(12f)
-                    setStroke(if (selected) dp(2) else dp(1), if (selected) t.accent else t.borderColor)
-                }
-                setPadding(dp(6), dp(12), dp(6), dp(12))
-                layoutParams = GridLayout.LayoutParams().apply {
-                    width = 0
-                    height = dp(64)
-                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                    setMargins(dp(4), dp(4), dp(4), dp(4))
-                }
-                setOnClickListener {
-                    playFeedback(this)
-                    prefs.themeId = t.id
-                    prefs.customBgPath = ""
-                    rebuildShell()
-                }
-            }
-            card.addView(TextView(this).apply {
-                text = t.label
-                textSize = 11.5f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(t.keyText)
-                gravity = Gravity.CENTER
-            })
-            card.addView(View(this).apply {
-                background = GradientDrawable().apply { setColor(t.accent); cornerRadius = dpF(4f) }
-                layoutParams = LinearLayout.LayoutParams(dp(26), dp(5)).apply { topMargin = dp(6) }
-            })
-            grid.addView(card)
-        }
-        scroll.addView(grid)
-        body.addView(scroll)
+    private fun replaceCurrentWord(newWord: String) {
+        val ic = currentInputConnection ?: return
+        val cur = currentWordBeforeCursor()
+        if (cur.isNotEmpty()) ic.deleteSurroundingText(cur.length, 0)
+        ic.commitText("$newWord ", 1)
+        updateSuggestions()
     }
 
     private fun launchVoiceTyping() {
@@ -1952,17 +1266,958 @@ class MyHelperInputMethodService : InputMethodService() {
         runCatching { startActivity(intent) }
     }
 
-    companion object {
-        private var instanceRef: WeakReference<MyHelperInputMethodService>? = null
+    private fun openKeyboardSettings() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra("extra_open_keyboard_settings", true)
+        }
+        runCatching { startActivity(intent) }
+    }
 
-        fun commitVoiceText(text: String) {
-            instanceRef?.get()?.let { ime ->
-                ime.mainHandler.post {
-                    ime.currentInputConnection?.commitText("$text ", 1)
-                    ime.dictEngine.recordWord(text.trim())
-                    ime.showStatusBadge("Voice ✓")
+    // ==================== MORE TOOLS GRID (Matching Screenshots 1 & 5) ====================
+    private fun buildMoreToolsGrid(theme: KeyboardThemeSpec): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(theme.bg)
+            setPadding(dp(12), dp(10), dp(12), dp(12))
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(228))
+        }
+        val items = listOf(
+            Triple(KbdIcon.THEME, "Theme") { panel = KbdPanel.THEMES; renderCurrentView() },
+            Triple(KbdIcon.TEXT_EDIT, "Text editing") { panel = KbdPanel.TEXT_EDIT; renderCurrentView() },
+            Triple(KbdIcon.RESIZE, "Resize") { panel = KbdPanel.RESIZE; renderCurrentView() },
+            Triple(KbdIcon.ONE_HANDED, "One-handed") {
+                prefs.layoutMode = if (prefs.layoutMode == KeyboardLayoutMode.ONE_HANDED_RIGHT) {
+                    KeyboardLayoutMode.NORMAL
+                } else KeyboardLayoutMode.ONE_HANDED_RIGHT
+                panel = KbdPanel.KEYS
+                rebuildShell()
+            },
+            Triple(KbdIcon.FLOATING, "Floating") {
+                prefs.layoutMode = if (prefs.layoutMode == KeyboardLayoutMode.FLOATING) {
+                    KeyboardLayoutMode.NORMAL
+                } else KeyboardLayoutMode.FLOATING
+                panel = KbdPanel.KEYS
+                rebuildShell()
+            },
+            Triple(KbdIcon.KITCHEN, "Emoji Kitchen") {
+                panel = KbdPanel.EMOJI_KITCHEN
+                renderCurrentView()
+            },
+            Triple(KbdIcon.SPLIT, "Split") {
+                prefs.layoutMode = if (prefs.layoutMode == KeyboardLayoutMode.SPLIT) {
+                    KeyboardLayoutMode.NORMAL
+                } else KeyboardLayoutMode.SPLIT
+                panel = KbdPanel.KEYS
+                rebuildShell()
+            },
+            Triple(KbdIcon.CLIPBOARD, "Clipboard") { panel = KbdPanel.CLIPBOARD; renderCurrentView() }
+        )
+
+        items.chunked(2).forEach { pair ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply {
+                    bottomMargin = dp(8)
                 }
             }
+            pair.forEachIndexed { i, (icon, label, action) ->
+                val pill = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = GradientDrawable().apply {
+                        setColor(theme.keyBg)
+                        cornerRadius = dpF(23f)
+                    }
+                    setPadding(dp(16), 0, dp(14), 0)
+                    setOnClickListener {
+                        vibrateKey()
+                        action()
+                    }
+                }
+                pill.addView(ImageView(this).apply {
+                    setImageDrawable(KeyboardIcons.get(this@MyHelperInputMethodService, icon, theme.keyText, 20f))
+                })
+                pill.addView(TextView(this).apply {
+                    text = label
+                    setTextColor(theme.keyText)
+                    textSize = 13.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(10), 0, 0, 0)
+                })
+                row.addView(pill, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                    if (i == 0) rightMargin = dp(6) else leftMargin = dp(6)
+                })
+            }
+            root.addView(row)
+        }
+        return root
+    }
+
+    // ==================== TEXT EDITING PAD (Matching Gboard Screenshot 7) ====================
+    private fun buildTextEditPad(theme: KeyboardThemeSpec): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(theme.bg)
+            setPadding(dp(10), dp(6), dp(10), dp(8))
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(238))
+        }
+        val gridRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+
+        fun keyCard(child: View, onClick: () -> Unit, bgColor: Int = theme.keyBg): FrameLayout {
+            return FrameLayout(this).apply {
+                background = GradientDrawable().apply {
+                    setColor(bgColor)
+                    cornerRadius = dpF(14f)
+                }
+                addView(child, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+                setOnClickListener { vibrateKey(); onClick() }
+            }
+        }
+
+        // Left big arrow
+        gridRow.addView(
+            keyCard(
+                ImageView(this).apply { setImageDrawable(KeyboardIcons.get(this@MyHelperInputMethodService, KbdIcon.ARROW_LEFT, theme.keyText, 24f)) },
+                { moveCursor(-1) }
+            ),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f).apply { rightMargin = dp(6) }
+        )
+
+        // Middle column: Up / Select / Down
+        val midCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        midCol.addView(
+            keyCard(
+                ImageView(this).apply { setImageDrawable(KeyboardIcons.get(this@MyHelperInputMethodService, KbdIcon.ARROW_UP, theme.keyText, 20f)) },
+                { currentInputConnection?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP)) }
+            ),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(6) }
+        )
+        midCol.addView(
+            keyCard(
+                TextView(this).apply {
+                    text = if (selectMode) "Selecting" else "Select"
+                    setTextColor(if (selectMode) theme.accentText else theme.keyText)
+                    textSize = 13f
+                    typeface = Typeface.DEFAULT_BOLD
+                },
+                { selectMode = !selectMode; renderCurrentView() },
+                bgColor = if (selectMode) theme.accent else theme.keyBg
+            ),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(6) }
+        )
+        midCol.addView(
+            keyCard(
+                ImageView(this).apply { setImageDrawable(KeyboardIcons.get(this@MyHelperInputMethodService, KbdIcon.ARROW_DOWN, theme.keyText, 20f)) },
+                { currentInputConnection?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)) }
+            ),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+        gridRow.addView(midCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.1f).apply { rightMargin = dp(6) })
+
+        // Right big arrow
+        gridRow.addView(
+            keyCard(
+                ImageView(this).apply { setImageDrawable(KeyboardIcons.get(this@MyHelperInputMethodService, KbdIcon.ARROW_RIGHT, theme.keyText, 24f)) },
+                { moveCursor(1) }
+            ),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f).apply { rightMargin = dp(6) }
+        )
+
+        // Far-right column: Select all / Copy / Paste
+        val actionCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        listOf(
+            "Select all" to KeyAction.SELECT_ALL,
+            "Copy" to KeyAction.COPY,
+            "Paste" to KeyAction.PASTE
+        ).forEachIndexed { idx, (label, act) ->
+            actionCol.addView(
+                keyCard(
+                    TextView(this).apply {
+                        text = label
+                        setTextColor(theme.keyText)
+                        textSize = 13f
+                        typeface = Typeface.DEFAULT_BOLD
+                    },
+                    { currentInputConnection?.let { performShortcut(act, it) } }
+                ),
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                    if (idx < 2) bottomMargin = dp(6)
+                }
+            )
+        }
+        gridRow.addView(actionCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f))
+        root.addView(gridRow)
+
+        // Bottom row: |<   >|   Backspace
+        val botRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(6) }
+        }
+        botRow.addView(
+            keyCard(
+                ImageView(this).apply { setImageDrawable(KeyboardIcons.get(this@MyHelperInputMethodService, KbdIcon.LINE_START, theme.keyText, 20f)) },
+                { currentInputConnection?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MOVE_HOME)) },
+                bgColor = theme.keySpecialBg
+            ),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.2f).apply { rightMargin = dp(6) }
+        )
+        botRow.addView(
+            keyCard(
+                ImageView(this).apply { setImageDrawable(KeyboardIcons.get(this@MyHelperInputMethodService, KbdIcon.LINE_END, theme.keyText, 20f)) },
+                { currentInputConnection?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MOVE_END)) },
+                bgColor = theme.keySpecialBg
+            ),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.2f).apply { rightMargin = dp(6) }
+        )
+        botRow.addView(
+            keyCard(
+                ImageView(this).apply { setImageDrawable(KeyboardIcons.get(this@MyHelperInputMethodService, KbdIcon.BACKSPACE, theme.keyText, 21f)) },
+                { deleteOneChar() },
+                bgColor = theme.keySpecialBg
+            ),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.9f)
+        )
+        root.addView(botRow)
+        return root
+    }
+
+    // ==================== EMOJI PANEL (620+ Emojis, Solid Opaque BG!) ====================
+    private fun buildEmojiPanel(theme: KeyboardThemeSpec): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(theme.bg)
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(248))
+        }
+
+        // Category tab strip
+        val catScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setBackgroundColor(theme.toolbarBg)
+        }
+        val catRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+        }
+        KeyboardEmojiData.CATEGORIES.forEachIndexed { idx, cat ->
+            val sel = idx == emojiCategoryIndex
+            val tab = TextView(this).apply {
+                text = cat.title
+                textSize = 11.5f
+                typeface = if (sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (sel) theme.accentText else theme.toolbarIcon)
+                background = GradientDrawable().apply {
+                    setColor(if (sel) theme.accent else Color.TRANSPARENT)
+                    cornerRadius = dpF(12f)
+                }
+                setPadding(dp(11), dp(5), dp(11), dp(5))
+                setOnClickListener {
+                    emojiCategoryIndex = idx
+                    renderCurrentView()
+                }
+            }
+            catRow.addView(tab)
+        }
+        catScroll.addView(catRow)
+        root.addView(catScroll)
+
+        // Emoji grid
+        val activeCat = KeyboardEmojiData.CATEGORIES.getOrElse(emojiCategoryIndex) { KeyboardEmojiData.CATEGORIES.first() }
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(theme.bg)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val cols = 8
+        val grid = GridLayout(this).apply {
+            columnCount = cols
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        activeCat.emojis.forEach { em ->
+            val tv = TextView(this).apply {
+                text = em
+                textSize = 23f * prefs.emojiScale
+                gravity = Gravity.CENTER
+                setPadding(dp(2), dp(5), dp(2), dp(5))
+                setOnClickListener {
+                    vibrateKey()
+                    currentInputConnection?.commitText(em, 1)
+                }
+            }
+            val lp = GridLayout.LayoutParams().apply {
+                width = 0
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+            }
+            grid.addView(tv, lp)
+        }
+        scroll.addView(grid)
+        root.addView(scroll)
+
+        // Bottom quick bar: [ABC] [Emoji] [Kitchen] [GIF] [Stickers] [Backspace]
+        val bot = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(theme.toolbarBg)
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+        }
+        val abcBtn = TextView(this).apply {
+            text = "ABC"
+            setTextColor(theme.keyText)
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener { panel = KbdPanel.KEYS; renderCurrentView() }
+        }
+        bot.addView(abcBtn)
+        bot.addView(iconButton(KbdIcon.EMOJI, theme.accent, 36, 20f) { panel = KbdPanel.EMOJI; renderCurrentView() }, LinearLayout.LayoutParams(0, dp(36), 1f))
+        bot.addView(iconButton(KbdIcon.KITCHEN, theme.toolbarIcon, 36, 20f) { panel = KbdPanel.EMOJI_KITCHEN; renderCurrentView() }, LinearLayout.LayoutParams(0, dp(36), 1f))
+        bot.addView(iconButton(KbdIcon.GIF, theme.toolbarIcon, 36, 20f) { panel = KbdPanel.GIF; renderCurrentView() }, LinearLayout.LayoutParams(0, dp(36), 1f))
+        bot.addView(iconButton(KbdIcon.STICKER, theme.toolbarIcon, 36, 20f) { panel = KbdPanel.STICKERS; renderCurrentView() }, LinearLayout.LayoutParams(0, dp(36), 1f))
+        bot.addView(iconButton(KbdIcon.BACKSPACE, theme.keyText, 38, 20f) { deleteOneChar() })
+        root.addView(bot)
+        return root
+    }
+
+    // ==================== REAL GOOGLE EMOJI KITCHEN ====================
+    private fun buildEmojiKitchenPanel(theme: KeyboardThemeSpec): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(theme.bg)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(248))
+        }
+
+        // Preview bar: [e1] + [e2] = [Real Google Kitchen PNG Preview] [SEND]
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                setColor(theme.keyBg)
+                cornerRadius = dpF(16f)
+            }
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        val formula = TextView(this).apply {
+            text = "$kitchenFirst  +  $kitchenSecond"
+            textSize = 22f
+            setTextColor(theme.keyText)
+        }
+        val previewImg = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).apply {
+                leftMargin = dp(12)
+                rightMargin = dp(10)
+            }
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            kitchenPreviewFile?.let { f ->
+                if (f.exists()) runCatching { setImageURI(android.net.Uri.fromFile(f)) }
+            }
+        }
+        val statusTv = TextView(this).apply {
+            text = if (kitchenLoading) "Mixing…" else "Tap Send"
+            textSize = 11f
+            setTextColor(theme.keyHintText)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val sendBtn = TextView(this).apply {
+            text = "Send"
+            setTextColor(theme.accentText)
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                setColor(theme.accent)
+                cornerRadius = dpF(14f)
+            }
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setOnClickListener {
+                vibrateKey()
+                val f = kitchenPreviewFile
+                if (f != null && f.exists()) {
+                    commitImageFile(f, "image/png", "Emoji Kitchen")
+                } else {
+                    triggerKitchenMix(previewImg, statusTv, autoSend = true)
+                }
+            }
+        }
+        top.addView(formula)
+        top.addView(previewImg)
+        top.addView(statusTv)
+        top.addView(sendBtn)
+        root.addView(top)
+
+        if (kitchenPreviewFile == null && !kitchenLoading) {
+            triggerKitchenMix(previewImg, statusTv, autoSend = false)
+        }
+
+        // Picker rows for First & Second emoji
+        fun pickerRow(title: String, isFirst: Boolean): LinearLayout {
+            val wrap = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(8), 0, 0)
+            }
+            wrap.addView(TextView(this).apply {
+                text = title
+                textSize = 11f
+                setTextColor(theme.keyHintText)
+                setPadding(dp(4), 0, 0, dp(2))
+            })
+            val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            KeyboardEmojiData.KITCHEN_BASE.forEach { em ->
+                val selected = (isFirst && em == kitchenFirst) || (!isFirst && em == kitchenSecond)
+                val b = TextView(this).apply {
+                    text = em
+                    textSize = 24f
+                    background = GradientDrawable().apply {
+                        setColor(if (selected) theme.accent.let { Color.argb(65, Color.red(it), Color.green(it), Color.blue(it)) } else Color.TRANSPARENT)
+                        cornerRadius = dpF(12f)
+                    }
+                    setPadding(dp(8), dp(5), dp(8), dp(5))
+                    setOnClickListener {
+                        vibrateKey()
+                        if (isFirst) kitchenFirst = em else kitchenSecond = em
+                        kitchenPreviewFile = null
+                        renderCurrentView()
+                    }
+                }
+                r.addView(b)
+            }
+            hs.addView(r)
+            wrap.addView(hs)
+            return wrap
+        }
+
+        root.addView(pickerRow("First emoji", true))
+        root.addView(pickerRow("Second emoji", false))
+        return root
+    }
+
+    private fun triggerKitchenMix(previewImg: ImageView, statusTv: TextView, autoSend: Boolean) {
+        kitchenLoading = true
+        statusTv.text = "Mixing…"
+        val f1 = kitchenFirst
+        val f2 = kitchenSecond
+        ioExec.execute {
+            val file = KeyboardEmojiData.fetchOrRenderKitchenCombo(this, f1, f2)
+            mainHandler.post {
+                kitchenLoading = false
+                if (kitchenFirst == f1 && kitchenSecond == f2) {
+                    kitchenPreviewFile = file
+                    runCatching {
+                        previewImg.setImageURI(null)
+                        previewImg.setImageURI(android.net.Uri.fromFile(file))
+                    }
+                    statusTv.text = "Ready"
+                    if (autoSend) commitImageFile(file, "image/png", "Emoji Kitchen")
+                }
+            }
+        }
+    }
+
+    // ==================== REAL ANIMATED GIFS (Bundled Offline!) ====================
+    private fun buildGifPanel(theme: KeyboardThemeSpec): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(theme.bg)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(248))
+        }
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val grid = GridLayout(this).apply {
+            columnCount = 2
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+        }
+        KeyboardEmojiData.GIF_ASSETS.forEach { spec ->
+            val card = FrameLayout(this).apply {
+                background = GradientDrawable().apply {
+                    setColor(theme.keyBg)
+                    cornerRadius = dpF(12f)
+                }
+                setOnClickListener {
+                    vibrateKey()
+                    ioExec.execute {
+                        val file = KeyboardEmojiData.copyGifAssetToCache(this@MyHelperInputMethodService, spec)
+                        mainHandler.post {
+                            if (file != null) commitImageFile(file, "image/gif", spec.title)
+                        }
+                    }
+                }
+            }
+            val iv = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(76))
+                // Render real animated GIF right inside the keyboard preview on API 28+!
+                ioExec.execute {
+                    val file = KeyboardEmojiData.copyGifAssetToCache(this@MyHelperInputMethodService, spec)
+                    if (file != null) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            runCatching {
+                                val src = ImageDecoder.createSource(file)
+                                val d = ImageDecoder.decodeDrawable(src)
+                                mainHandler.post {
+                                    setImageDrawable(d)
+                                    if (d is AnimatedImageDrawable) d.start()
+                                }
+                            }
+                        } else {
+                            mainHandler.post { setImageURI(android.net.Uri.fromFile(file)) }
+                        }
+                    }
+                }
+            }
+            card.addView(iv)
+            val lp = GridLayout.LayoutParams().apply {
+                width = 0
+                height = dp(76)
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                setMargins(dp(4), dp(4), dp(4), dp(4))
+            }
+            grid.addView(card, lp)
+        }
+        scroll.addView(grid)
+        root.addView(scroll)
+        return root
+    }
+
+    // ==================== STICKERS ====================
+    private fun buildStickerPanel(theme: KeyboardThemeSpec): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(theme.bg)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(248))
+        }
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val grid = GridLayout(this).apply { columnCount = 3 }
+        KeyboardEmojiData.STICKERS.forEach { spec ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(spec.startColor, spec.endColor)
+                ).apply { cornerRadius = dpF(16f) }
+                setPadding(dp(6), dp(10), dp(6), dp(10))
+                setOnClickListener {
+                    vibrateKey()
+                    ioExec.execute {
+                        val file = KeyboardEmojiData.renderStickerPng(this@MyHelperInputMethodService, spec)
+                        mainHandler.post { commitImageFile(file, "image/png", spec.label) }
+                    }
+                }
+            }
+            card.addView(TextView(this).apply { text = spec.emoji; textSize = 24f; gravity = Gravity.CENTER })
+            card.addView(TextView(this).apply {
+                text = spec.label
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+            })
+            val lp = GridLayout.LayoutParams().apply {
+                width = 0
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                setMargins(dp(4), dp(4), dp(4), dp(4))
+            }
+            grid.addView(card, lp)
+        }
+        scroll.addView(grid)
+        root.addView(scroll)
+        return root
+    }
+
+    // ==================== CLIPBOARD MANAGER (Clean Vector Icons!) ====================
+    private fun buildClipboardPanel(theme: KeyboardThemeSpec): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(theme.bg)
+            setPadding(dp(10), dp(6), dp(10), dp(8))
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(248))
+        }
+        val hdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), 0, dp(2), dp(6))
+        }
+        hdr.addView(TextView(this).apply {
+            text = "Clipboard"
+            setTextColor(theme.keyText)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        hdr.addView(iconButton(KbdIcon.DELETE, theme.toolbarIcon, 34, 19f) {
+            prefs.clearUnpinnedClipboard()
+            renderCurrentView()
+        })
+        root.addView(hdr)
+
+        val items = prefs.getClipboardItems()
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (items.isEmpty()) {
+            col.addView(TextView(this).apply {
+                text = "Copied text will appear here."
+                setTextColor(theme.keyHintText)
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(16), dp(40), dp(16), dp(16))
+            })
+        } else {
+            items.forEach { item ->
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = GradientDrawable().apply {
+                        setColor(theme.keyBg)
+                        cornerRadius = dpF(12f)
+                        if (item.pinned) setStroke(dp(1), theme.accent)
+                    }
+                    setPadding(dp(12), dp(10), dp(6), dp(10))
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(6)
+                    }
+                    setOnClickListener {
+                        vibrateKey()
+                        currentInputConnection?.commitText(item.text, 1)
+                    }
+                }
+                card.addView(TextView(this).apply {
+                    text = item.text
+                    setTextColor(theme.keyText)
+                    textSize = 13f
+                    maxLines = 2
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                card.addView(iconButton(if (item.pinned) KbdIcon.PIN_FILLED else KbdIcon.PIN, if (item.pinned) theme.accent else theme.toolbarIcon, 34, 18f) {
+                    prefs.togglePinClipboard(item.text)
+                    renderCurrentView()
+                })
+                card.addView(iconButton(KbdIcon.DELETE, theme.toolbarIcon, 34, 18f) {
+                    prefs.deleteClipboard(item.text)
+                    renderCurrentView()
+                })
+                col.addView(card)
+            }
+        }
+        scroll.addView(col)
+        root.addView(scroll)
+        return root
+    }
+
+    // ==================== INLINE RESIZE SLIDER ====================
+    private fun buildResizePanel(theme: KeyboardThemeSpec): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(theme.bg)
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(200))
+        }
+        val pctTv = TextView(this).apply {
+            text = "Keyboard height: ${(prefs.heightScale * 100).toInt()}%"
+            setTextColor(theme.keyText)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+        root.addView(pctTv)
+        val seek = SeekBar(this).apply {
+            max = 60 // 75%..135%
+            progress = ((prefs.heightScale - 0.75f) * 100).toInt().coerceIn(0, 60)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(16)
+                bottomMargin = dp(18)
+            }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val sc = 0.75f + p / 100f
+                    prefs.heightScale = sc
+                    pctTv.text = "Keyboard height: ${(sc * 100).toInt()}%"
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+                override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+            })
+        }
+        root.addView(seek)
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val resetBtn = TextView(this).apply {
+            text = "Reset"
+            setTextColor(theme.keyText)
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply { setColor(theme.keyBg); cornerRadius = dpF(16f) }
+            setPadding(dp(20), dp(10), dp(20), dp(10))
+            setOnClickListener {
+                prefs.heightScale = 1.0f
+                seek.progress = 25
+            }
+        }
+        val doneBtn = TextView(this).apply {
+            text = "Done"
+            setTextColor(theme.accentText)
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply { setColor(theme.accent); cornerRadius = dpF(16f) }
+            setPadding(dp(22), dp(10), dp(22), dp(10))
+            setOnClickListener {
+                prefs.bumpVersion()
+                panel = KbdPanel.KEYS
+                renderCurrentView()
+            }
+        }
+        btnRow.addView(resetBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(12) })
+        btnRow.addView(doneBtn)
+        root.addView(btnRow)
+        return root
+    }
+
+    // ==================== QUICK THEMES ====================
+    private fun buildThemesPanel(theme: KeyboardThemeSpec): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(theme.bg)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(228))
+        }
+        val grid = GridLayout(this).apply { columnCount = 3 }
+        KeyboardThemes.ALL.forEach { spec ->
+            val sel = spec.id == prefs.themeId
+            val card = TextView(this).apply {
+                text = spec.label.replace("Gboard ", "")
+                setTextColor(spec.keyText)
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    setColor(spec.bg)
+                    cornerRadius = dpF(12f)
+                    setStroke(if (sel) dp(2) else dp(1), if (sel) spec.accent else spec.borderColor)
+                }
+                setPadding(dp(6), dp(16), dp(6), dp(16))
+                setOnClickListener {
+                    vibrateKey()
+                    prefs.themeId = spec.id
+                    prefs.bumpVersion()
+                    panel = KbdPanel.KEYS
+                    rebuildShell()
+                }
+            }
+            val lp = GridLayout.LayoutParams().apply {
+                width = 0
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                setMargins(dp(4), dp(4), dp(4), dp(4))
+            }
+            grid.addView(card, lp)
+        }
+        root.addView(grid)
+        return root
+    }
+
+    // ==================== LIVE TRANSLATE ====================
+    private fun buildTranslatePanel(theme: KeyboardThemeSpec): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(theme.bg)
+            setPadding(dp(10), dp(8), dp(10), dp(10))
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(228))
+        }
+        val targets = listOf("en" to "English", "bn" to "বাংলা", "ar" to "العربية")
+        val targetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        targets.forEach { (code, label) ->
+            val sel = prefs.translateTargetLang == code
+            targetRow.addView(
+                TextView(this).apply {
+                    text = label
+                    textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    setTextColor(if (sel) theme.accentText else theme.keyText)
+                    background = GradientDrawable().apply {
+                        setColor(if (sel) theme.accent else theme.keyBg)
+                        cornerRadius = dpF(12f)
+                    }
+                    setPadding(dp(10), dp(6), dp(10), dp(6))
+                    setOnClickListener { prefs.translateTargetLang = code; renderCurrentView() }
+                },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), 0, dp(3), dp(8)) }
+            )
+        }
+        root.addView(targetRow)
+
+        val previewTv = TextView(this).apply {
+            text = translatePreview.ifBlank { "Type below to translate instantly…" }
+            setTextColor(theme.keyText)
+            textSize = 13.5f
+            background = GradientDrawable().apply { setColor(theme.keyBg); cornerRadius = dpF(12f) }
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val input = EditText(this).apply {
+            hint = "Enter text…"
+            setHintTextColor(theme.keyHintText)
+            setTextColor(theme.keyText)
+            setText(translateInputText)
+            background = GradientDrawable().apply { setColor(theme.keyBg); cornerRadius = dpF(12f) }
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                    translateInputText = s?.toString().orEmpty()
+                }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
+        }
+        root.addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        root.addView(previewTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(8) })
+
+        val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val trBtn = TextView(this).apply {
+            text = "Translate"
+            setTextColor(theme.accentText)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(theme.accent); cornerRadius = dpF(14f) }
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            setOnClickListener {
+                val q = translateInputText.trim()
+                if (q.isEmpty()) return@setOnClickListener
+                previewTv.text = "Translating…"
+                val tl = prefs.translateTargetLang
+                ioExec.execute {
+                    val out = fetchTranslate(q, tl)
+                    mainHandler.post {
+                        translatePreview = out
+                        previewTv.text = out.ifBlank { "Translation failed" }
+                    }
+                }
+            }
+        }
+        val insertBtn = TextView(this).apply {
+            text = "Insert"
+            setTextColor(theme.keyText)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(theme.keyBg); cornerRadius = dpF(14f) }
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            setOnClickListener {
+                if (translatePreview.isNotBlank()) {
+                    currentInputConnection?.commitText(translatePreview, 1)
+                    panel = KbdPanel.KEYS
+                    renderCurrentView()
+                }
+            }
+        }
+        btns.addView(trBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+        btns.addView(insertBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6) })
+        root.addView(btns)
+        return root
+    }
+
+    private fun fetchTranslate(text: String, tl: String): String {
+        return runCatching {
+            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$tl&dt=t&q=" +
+                URLEncoder.encode(text, "UTF-8")
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 6000
+            }
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            conn.disconnect()
+            val arr = JSONArray(body).optJSONArray(0) ?: return@runCatching ""
+            buildString {
+                for (i in 0 until arr.length()) {
+                    append(arr.optJSONArray(i)?.optString(0).orEmpty())
+                }
+            }.trim()
+        }.getOrDefault("")
+    }
+
+    private fun commitImageFile(file: File, mimeType: String, label: String) {
+        val ic = currentInputConnection ?: return
+        val ei = currentInputEditorInfo ?: return
+        val supported = EditorInfoCompat.getContentMimeTypes(ei)
+        val uri = runCatching {
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        }.getOrNull() ?: return
+
+        val canCommit = supported.any { it.startsWith("image/") || it == "*/*" || it == mimeType }
+        if (canCommit) {
+            val info = InputContentInfoCompat(
+                uri,
+                android.content.ClipDescription(label, arrayOf(mimeType)),
+                null
+            )
+            val flags = InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION
+            val ok = InputConnectionCompat.commitContent(ic, ei, info, flags, null)
+            if (ok) return
+        }
+        Toast.makeText(this, "This app does not accept rich stickers/GIFs here", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun iconButton(icon: KbdIcon, color: Int, boxDp: Int, iconDp: Float, onClick: () -> Unit): ImageView {
+        return ImageView(this).apply {
+            setImageDrawable(KeyboardIcons.get(this@MyHelperInputMethodService, icon, color, iconDp))
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(boxDp), dp(boxDp))
+            setOnClickListener {
+                vibrateKey()
+                onClick()
+            }
+        }
+    }
+
+    private fun vibrateKey() {
+        if (prefs.hapticFeedback) {
+            rootFrame?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+        if (prefs.soundOnKeypress) {
+            runCatching {
+                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                am.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD, 0.35f)
+            }
+        }
+    }
+
+    private fun vibrateLong() {
+        if (prefs.hapticFeedback) {
+            rootFrame?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+    }
+
+    private fun dp(v: Int): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics
+    ).toInt()
+
+    private fun dp(v: Float): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics
+    ).toInt()
+
+    private fun dpF(v: Float): Float = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics
+    )
+
+    companion object {
+        @Volatile
+        private var instanceRef: WeakReference<MyHelperInputMethodService>? = null
+
+        @Volatile
+        private var pendingVoiceText: String? = null
+
+        fun queueVoiceText(text: String) {
+            pendingVoiceText = text
+            val svc = instanceRef?.get()
+            svc?.mainHandler?.postDelayed({ svc.flushPendingVoiceText() }, 180L)
         }
     }
 }

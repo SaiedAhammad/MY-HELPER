@@ -13,7 +13,6 @@ import {
   Moon,
   RefreshCw,
   SlidersHorizontal,
-  Smartphone,
   Trash2,
   Wifi,
   X,
@@ -29,13 +28,6 @@ import {
 import { getQualityLabel, StringResources } from '../../i18n/strings';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { isOnCellularNetwork } from '../../utils/format';
-import {
-  checkGithubUpdate,
-  DEFAULT_GITHUB_REPO,
-  parseGithubRepo,
-  ReleaseUpdateInfo,
-} from '../../utils/appUpdate';
-import { loadGithubRepo, saveGithubRepo } from '../../utils/storage';
 
 interface SettingsScreenProps {
   strings: StringResources;
@@ -71,50 +63,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [folderDraft, setFolderDraft] = useState(settings.downloadFolder);
   const [zipLoading, setZipLoading] = useState(false);
   const [zipError, setZipError] = useState<string | null>(null);
-  const [repoInput, setRepoInput] = useState(() => loadGithubRepo() || DEFAULT_GITHUB_REPO);
-  const [savedRepo, setSavedRepo] = useState(() => loadGithubRepo() || DEFAULT_GITHUB_REPO);
-  const [updateChecking, setUpdateChecking] = useState(false);
-  const [updateStatus, setUpdateStatus] = useState<string | null>(null);
-  const [updateInfo, setUpdateInfo] = useState<ReleaseUpdateInfo | null>(null);
-  const [latestApkUrl, setLatestApkUrl] = useState<string | null>(() => {
-    const initial = loadGithubRepo() || DEFAULT_GITHUB_REPO;
-    return `https://github.com/${initial}/releases/latest/download/MyHelper-latest.apk`;
-  });
 
   const networkInfo = isOnCellularNetwork();
-
-  const handleCheckGithubUpdate = async () => {
-    const parsed = parseGithubRepo(repoInput);
-    if (!parsed) {
-      setUpdateStatus(strings.githubInvalidRepo);
-      return;
-    }
-    saveGithubRepo(parsed);
-    setSavedRepo(parsed);
-    setRepoInput(parsed);
-    setUpdateChecking(true);
-    setUpdateStatus(null);
-    setUpdateInfo(null);
-    try {
-      const res = await checkGithubUpdate(parsed, strings.versionValue);
-      if (res.status === 'no_release') {
-        setUpdateStatus(strings.githubNoReleaseYet);
-        setLatestApkUrl(`https://github.com/${parsed}/releases`);
-        return;
-      }
-      setUpdateInfo(res.info);
-      setLatestApkUrl(res.info.apkUrl);
-      setUpdateStatus(
-        res.info.isUpdateAvailable
-          ? `${strings.githubUpdateFound}: v${strings.versionValue} → v${res.info.versionName}`
-          : `${strings.githubUpToDate} (v${res.info.versionName})`
-      );
-    } catch {
-      setUpdateStatus(strings.githubCheckFailed);
-    } finally {
-      setUpdateChecking(false);
-    }
-  };
 
   const handleZip = async () => {
     setZipLoading(true);
@@ -473,87 +423,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <span>{strings.localOnlyNote}</span>
             </p>
 
-            <div className="mt-5 pt-4 border-t border-[var(--app-border)] space-y-3">
-              <div className="flex items-start gap-2.5">
-                <div className="w-9 h-9 rounded-xl app-accent-soft flex items-center justify-center shrink-0">
-                  <Smartphone className="w-4 h-4" />
-                </div>
-                <div>
-                  <h4 className="text-sm font-bold">{strings.githubUpdatesTitle}</h4>
-                  <p className="mt-0.5 text-xs leading-relaxed app-muted">{strings.githubUpdatesHint}</p>
-                </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  value={repoInput}
-                  onChange={(e) => setRepoInput(e.target.value)}
-                  placeholder={strings.githubRepoPlaceholder}
-                  aria-label={strings.githubRepoLabel}
-                  className="flex-1 min-h-[44px] px-3.5 rounded-2xl app-surface-bg border border-[var(--app-border)] text-xs sm:text-sm font-mono"
-                />
-                <button
-                  type="button"
-                  onClick={handleCheckGithubUpdate}
-                  disabled={updateChecking}
-                  className="min-h-[44px] px-4 rounded-2xl app-accent-soft text-xs font-bold whitespace-nowrap cursor-pointer helper-press disabled:opacity-60"
-                >
-                  {updateChecking ? strings.githubChecking : strings.githubCheckUpdate}
-                </button>
-              </div>
-
-              {updateStatus && (
-                <p className="text-xs font-semibold app-accent-text">{updateStatus}</p>
-              )}
-
-              {updateInfo && (
-                <div className="rounded-2xl app-surface-bg border border-[var(--app-border)] p-3.5 space-y-1.5">
-                  <div className="text-xs font-extrabold app-accent-text font-mono">
-                    v{strings.versionValue} → v{updateInfo.versionName}
-                  </div>
-                  <div className="text-[11px] font-bold app-muted">
-                    {strings.updateReleaseNotes}
-                  </div>
-                  <p className="text-xs whitespace-pre-wrap leading-relaxed max-h-40 overflow-y-auto">
-                    {updateInfo.releaseNotes || strings.updateNoNotes}
-                  </p>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                {latestApkUrl && (
-                  <a
-                    href={latestApkUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-h-[46px] px-5 rounded-2xl bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-sm font-bold inline-flex items-center gap-2 shadow-lg helper-press"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>{strings.githubDownloadApk}</span>
-                  </a>
-                )}
-                {savedRepo && !latestApkUrl && (
-                  <a
-                    href={`https://github.com/${savedRepo}/releases/latest/download/MyHelper-latest.apk`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-h-[46px] px-5 rounded-2xl bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-sm font-bold inline-flex items-center gap-2 shadow-lg helper-press"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>{strings.githubDownloadApk}</span>
-                  </a>
-                )}
-                <button
-                  type="button"
-                  onClick={handleZip}
-                  disabled={zipLoading}
-                  className="min-h-[42px] px-4 rounded-2xl border border-[var(--app-border)] text-xs font-semibold inline-flex items-center gap-1.5 app-muted hover:text-[var(--app-text)] cursor-pointer helper-press disabled:opacity-60"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>{zipLoading ? strings.androidZipPreparing : strings.downloadAndroidZip}</span>
-                </button>
-              </div>
+            <div className="mt-4 pt-3 border-t border-[var(--app-border)] flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleZip}
+                disabled={zipLoading}
+                className="min-h-[42px] px-4 rounded-2xl border border-[var(--app-border)] text-xs font-semibold inline-flex items-center gap-1.5 app-muted hover:text-[var(--app-text)] cursor-pointer helper-press disabled:opacity-60"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{zipLoading ? strings.androidZipPreparing : strings.downloadAndroidZip}</span>
+              </button>
               {zipError && <p className="text-xs text-rose-500">{zipError}</p>}
             </div>
           </div>

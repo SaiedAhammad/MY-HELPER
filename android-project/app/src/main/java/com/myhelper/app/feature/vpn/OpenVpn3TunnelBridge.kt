@@ -139,12 +139,19 @@ internal class OpenVpn3TunnelBridge(
     fun tunBuilderSetDnsOptions(servers: Array<String>, searchDomains: Array<String>): Boolean {
         val current = builder ?: return false
         val override = TunnelPolicy.dnsServers
-        // Skip slow/private RFC1918 pushed DNS (e.g. VPNGate 10.244.254.254) when no explicit override is set
-        val publicPushed = servers.filter { TunConfigValidation.isPublicRoutableDns(it) }
+        // Keep server-pushed DNS (including tunnel-internal 10.x relays like VPNGate) first,
+        // and add reliable public fallbacks so DNS works even if one resolver drops queries.
+        val validPushed = servers.filter {
+            TunConfigValidation.isValidDnsServer(it) &&
+                if (TunConfigValidation.isIpv6(it)) hasIpv6Addr else hasIpv4Addr
+        }
         val requested = when {
             override.isNotEmpty() -> override
-            publicPushed.isNotEmpty() -> publicPushed
-            else -> listOf("1.1.1.1", "8.8.8.8")
+            validPushed.isNotEmpty() -> {
+                val fallbacks = if (hasIpv4Addr) listOf("8.8.8.8", "1.1.1.1") else listOf("2001:4860:4860::8888", "2606:4700:4700::1111")
+                (validPushed + fallbacks).distinct().take(3)
+            }
+            else -> listOf("8.8.8.8", "1.1.1.1")
         }
         var valid = requested.filter { server ->
             TunConfigValidation.isValidDnsServer(server) &&
@@ -152,8 +159,8 @@ internal class OpenVpn3TunnelBridge(
         }
         if (valid.isEmpty()) {
             valid = when {
-                hasIpv4Addr -> listOf("1.1.1.1", "8.8.8.8")
-                hasIpv6Addr -> listOf("2606:4700:4700::1111", "2001:4860:4860::8888")
+                hasIpv4Addr -> listOf("8.8.8.8", "1.1.1.1")
+                hasIpv6Addr -> listOf("2001:4860:4860::8888", "2606:4700:4700::1111")
                 else -> return true
             }
         }

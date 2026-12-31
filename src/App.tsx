@@ -29,7 +29,6 @@ import {
   getFileBlob,
   loadCustomAis,
   loadDownloadMeta,
-  loadGithubRepo,
   loadNotes,
   loadSettings,
   loadWebApps,
@@ -40,7 +39,6 @@ import {
   saveSettings,
   saveWebApps,
 } from './utils/storage';
-import { checkGithubUpdate, ReleaseUpdateInfo } from './utils/appUpdate';
 import { auth, googleProvider, testConnection } from './firebase/config';
 import {
   loadCloudBundle,
@@ -195,7 +193,6 @@ export default function App() {
   const [inputError, setInputError] = useState<string | null>(null);
   const [sharedNotice, setSharedNotice] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [updateModalInfo, setUpdateModalInfo] = useState<ReleaseUpdateInfo | null>(null);
   const [launchedApp, setLaunchedApp] = useState<WebAppItem | null>(null);
   const [launchedAi, setLaunchedAi] = useState<AiServiceDefinition | null>(null);
   const pendingLaunchIdRef = useRef<string | null>(null);
@@ -230,10 +227,6 @@ export default function App() {
         setMenuOpen(false);
         return;
       }
-      if (updateModalInfo) {
-        setUpdateModalInfo(null);
-        return;
-      }
       if (launchedApp) {
         setLaunchedApp(null);
         setLaunchedAi(null);
@@ -250,7 +243,7 @@ export default function App() {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [activeTab, launchedApp, menuOpen, updateModalInfo]);
+  }, [activeTab, launchedApp, menuOpen]);
 
   // Boot Firestore connection check & Google Auth subscription
   useEffect(() => {
@@ -342,59 +335,7 @@ export default function App() {
     }
   }, [settings.themeMode, settings.language]);
 
-  const handleCheckUpdates = useCallback(
-    async (manualFeedback: boolean) => {
-      try {
-        if (manualFeedback) showToast(strings.githubChecking);
-        const res = await checkGithubUpdate(loadGithubRepo(), strings.versionValue);
-        if (res.status === 'no_release') {
-          if (manualFeedback) showToast(strings.githubNoReleaseYet);
-          return;
-        }
-        if (res.info.isUpdateAvailable) {
-          setUpdateModalInfo(res.info);
-          if (
-            settingsRef.current.notificationsEnabled &&
-            typeof window !== 'undefined' &&
-            'Notification' in window &&
-            Notification.permission === 'granted'
-          ) {
-            try {
-              new Notification(`${strings.updateDialogTitle} · v${res.info.versionName}`, {
-                body: `v${strings.versionValue} → v${res.info.versionName}`,
-                icon: ROBOT_ICON_PATH,
-              });
-            } catch {
-              // Ignore notification error
-            }
-          }
-        } else if (manualFeedback) {
-          showToast(`${strings.githubUpToDate} (v${res.info.versionName})`);
-        }
-      } catch {
-        if (manualFeedback) showToast(strings.githubCheckFailed);
-      }
-    },
-    [showToast, strings.githubCheckFailed, strings.githubChecking, strings.githubNoReleaseYet, strings.githubUpToDate, strings.updateDialogTitle, strings.versionValue]
-  );
-
-  // Automatic startup & foreground release check
-  useEffect(() => {
-    if (!authReady || !user) return;
-    const timer = window.setTimeout(() => {
-      handleCheckUpdates(false).catch(() => undefined);
-    }, 600);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') {
-        handleCheckUpdates(false).catch(() => undefined);
-      }
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [authReady, user, handleCheckUpdates]);
+  // APK update checker is native-Android only (intentionally omitted from web preview).
 
   useEffect(() => {
     saveSettings(settings);
@@ -1088,7 +1029,6 @@ export default function App() {
               removeWebAppRecord(user.uid, id).catch(() => undefined);
             }}
             onLaunchApp={(app) => setLaunchedApp(app)}
-            onCheckUpdates={() => handleCheckUpdates(true)}
             onOpenMenu={() => setMenuOpen(true)}
             onOpenSettings={() => setActiveTab('settings')}
             onShowToast={showToast}
@@ -1228,68 +1168,7 @@ export default function App() {
         />
       )}
 
-      {updateModalInfo && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setUpdateModalInfo(null)}
-        >
-          <div
-            className="w-full max-w-md rounded-3xl app-card border p-6 soft-3d-card animate-page-enter"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-2xl app-accent-soft flex items-center justify-center shrink-0">
-                  <RefreshCw className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <h2 className="text-lg font-extrabold truncate">{strings.updateDialogTitle}</h2>
-                  <p className="text-xs font-bold app-accent-text font-mono">
-                    v{strings.versionValue} → v{updateModalInfo.versionName}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setUpdateModalInfo(null)}
-                aria-label={strings.close}
-                className="w-9 h-9 rounded-2xl flex items-center justify-center app-muted cursor-pointer helper-press"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
 
-            <div className="mt-4 rounded-2xl app-surface-bg border border-[var(--app-border)] p-3.5">
-              <div className="text-[11px] font-bold app-muted mb-1">{strings.updateReleaseNotes}</div>
-              <p className="text-xs whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
-                {updateModalInfo.releaseNotes || strings.updateNoNotes}
-              </p>
-            </div>
-
-            <div className="mt-5 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setUpdateModalInfo(null)}
-                className="min-h-[44px] px-4 rounded-2xl text-sm font-semibold app-muted cursor-pointer helper-press"
-              >
-                {strings.updateLater}
-              </button>
-              <a
-                href={updateModalInfo.apkUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => setUpdateModalInfo(null)}
-                className="min-h-[44px] px-5 rounded-2xl bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-sm font-bold inline-flex items-center gap-2 cursor-pointer helper-press shadow-lg"
-              >
-                <Download className="w-4 h-4" />
-                <span>{strings.githubDownloadApk}</span>
-              </a>
-            </div>
-          </div>
-        </div>
-      )}
 
       {toast && (
         <div

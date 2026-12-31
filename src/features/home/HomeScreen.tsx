@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowLeftRight,
+  BookOpen,
   Briefcase,
   Calculator,
   Camera,
@@ -11,6 +12,7 @@ import {
   FolderArchive,
   Gauge,
   Image as ImageIcon,
+  Keyboard,
   KeyRound,
   Languages,
   LayoutGrid,
@@ -20,7 +22,6 @@ import {
   Minimize2,
   Music,
   QrCode,
-  RefreshCw,
   ScanText,
   Scissors,
   Settings,
@@ -40,6 +41,8 @@ import { PictureTranslatorPanel } from '../tools/PictureTranslatorPanel';
 import { ProEnglishPanel } from '../tools/ProEnglishPanel';
 import { TextTranslatorPanel } from '../tools/TextTranslatorPanel';
 import { CalculatorPanel } from '../tools/CalculatorPanel';
+import { KeyboardPreviewPanel } from '../tools/KeyboardPreviewPanel';
+import { DictionaryPanel } from '../tools/DictionaryPanel';
 import { PdfToolsPanel } from '../tools/PdfToolsPanel';
 import { ImageResizerPanel } from '../tools/ImageResizerPanel';
 import { LockerPanel } from '../tools/LockerPanel';
@@ -226,7 +229,6 @@ interface HomeScreenProps {
   onUpdateApp: (id: string, name: string, url: string, color: string, iconUrl?: string) => void;
   onDeleteApp: (id: string) => void;
   onLaunchApp: (app: WebAppItem) => void;
-  onCheckUpdates: () => void;
   onOpenMenu: () => void;
   onOpenSettings: () => void;
   onShowToast: (msg: string) => void;
@@ -240,7 +242,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onUpdateApp,
   onDeleteApp,
   onLaunchApp,
-  onCheckUpdates,
   onOpenMenu,
   onOpenSettings,
   onShowToast,
@@ -272,6 +273,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   });
 
   const [showCalcOverlay, setShowCalcOverlay] = useState(false);
+  const [showKeyboardOverlay, setShowKeyboardOverlay] = useState(false);
+  const [showDictionaryOverlay, setShowDictionaryOverlay] = useState(false);
   const [showMyApps, setShowMyApps] = useState(() => {
     try {
       return sessionStorage.getItem('myhelper_home_myapps') === '1';
@@ -340,9 +343,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   }, [activeHubId, activeToolId, showMyApps]);
 
-  // Browser / Android hardware Back button pops calculator overlay, My Apps, or active Hub instead of exiting
+  // Browser / Android hardware Back button pops overlays, My Apps, or active Hub instead of exiting
   useEffect(() => {
     const onPopState = () => {
+      if (showKeyboardOverlay) {
+        setShowKeyboardOverlay(false);
+        return;
+      }
+      if (showDictionaryOverlay) {
+        setShowDictionaryOverlay(false);
+        return;
+      }
       if (showCalcOverlay) {
         setShowCalcOverlay(false);
         return;
@@ -357,9 +368,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [activeHubId, closeHub, closeMyApps, showCalcOverlay, showMyApps]);
+  }, [activeHubId, closeHub, closeMyApps, showCalcOverlay, showDictionaryOverlay, showKeyboardOverlay, showMyApps]);
 
   const activeHub = activeHubId ? HUBS.find((h) => h.id === activeHubId) ?? null : null;
+
+  if (showKeyboardOverlay) {
+    return (
+      <KeyboardPreviewPanel
+        onClose={() => setShowKeyboardOverlay(false)}
+        isBangla={isBangla}
+        onShowToast={onShowToast}
+      />
+    );
+  }
+
+  if (showDictionaryOverlay) {
+    return (
+      <DictionaryPanel
+        onClose={() => setShowDictionaryOverlay(false)}
+        isBangla={isBangla}
+        onShowToast={onShowToast}
+      />
+    );
+  }
 
   if (showCalcOverlay) {
     return (
@@ -705,6 +736,76 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </p>
           </div>
         </button>
+
+        {/* My Keyboard Card */}
+        <button
+          type="button"
+          onClick={() => {
+            setShowKeyboardOverlay(true);
+            try { window.history.pushState({ myhelperKbd: true }, ''); } catch { /* ignore */ }
+          }}
+          className="group text-left rounded-3xl app-card border p-3.5 sm:p-4 soft-3d-card flex items-center gap-3 cursor-pointer helper-press hover:border-[#6366F1]/60 dark:hover:border-[#818CF8]/60"
+        >
+          <div
+            className="relative w-11 h-11 sm:w-12 sm:h-12 rounded-[16px] flex items-center justify-center text-white shrink-0 overflow-hidden ring-1 ring-inset ring-white/35 transition-transform duration-200 group-hover:scale-105"
+            style={{
+              background: 'linear-gradient(145deg, #818CF8 0%, #4F46E5 100%)',
+              boxShadow: '0 8px 18px -4px rgba(79, 70, 229, 0.44), inset 0 1px 1px rgba(255,255,255,0.55)',
+            }}
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 rounded-b-[40%] bg-gradient-to-b from-white/45 via-white/15 to-transparent"
+            />
+            <Keyboard
+              className="relative w-[22px] h-[22px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]"
+              strokeWidth={2.2}
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <span className="text-sm sm:text-[15px] font-extrabold tracking-tight truncate block">
+              {isBangla ? 'মাই কিবোর্ড' : 'My Keyboard'}
+            </span>
+            <p className="mt-0.5 text-[11px] app-muted truncate">
+              {isBangla ? 'বাংলা · ইংরেজি · আরবি' : 'BN · EN · AR'}
+            </p>
+          </div>
+        </button>
+
+        {/* Dictionary Card */}
+        <button
+          type="button"
+          onClick={() => {
+            setShowDictionaryOverlay(true);
+            try { window.history.pushState({ myhelperDict: true }, ''); } catch { /* ignore */ }
+          }}
+          className="group text-left rounded-3xl app-card border p-3.5 sm:p-4 soft-3d-card flex items-center gap-3 cursor-pointer helper-press hover:border-[#0284C7]/60 dark:hover:border-[#38BDF8]/60"
+        >
+          <div
+            className="relative w-11 h-11 sm:w-12 sm:h-12 rounded-[16px] flex items-center justify-center text-white shrink-0 overflow-hidden ring-1 ring-inset ring-white/35 transition-transform duration-200 group-hover:scale-105"
+            style={{
+              background: 'linear-gradient(145deg, #38BDF8 0%, #0369A1 100%)',
+              boxShadow: '0 8px 18px -4px rgba(3, 105, 161, 0.44), inset 0 1px 1px rgba(255,255,255,0.55)',
+            }}
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 rounded-b-[40%] bg-gradient-to-b from-white/45 via-white/15 to-transparent"
+            />
+            <BookOpen
+              className="relative w-[22px] h-[22px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]"
+              strokeWidth={2.2}
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <span className="text-sm sm:text-[15px] font-extrabold tracking-tight truncate block">
+              {isBangla ? 'ডিকশনারি' : 'Dictionary'}
+            </span>
+            <p className="mt-0.5 text-[11px] app-muted truncate">
+              {isBangla ? '৫,৮৮২ শব্দ' : '5,882 Words'}
+            </p>
+          </div>
+        </button>
       </section>
 
       {/* 6 Cohesive Grouped Tool Hubs */}
@@ -763,27 +864,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       </section>
 
-      {/* Lower subtle Check Updates strip */}
-      <section className="mt-12 pt-2">
-        <button
-          type="button"
-          onClick={onCheckUpdates}
-          className="w-full rounded-2xl app-card border px-4 py-3 flex items-center justify-between gap-3 soft-3d-card cursor-pointer helper-press hover:border-[#147D83]/50 dark:hover:border-[#7FF0E8]/50"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl app-accent-soft flex items-center justify-center shrink-0">
-              <RefreshCw className="w-4 h-4" />
-            </div>
-            <div className="text-left min-w-0">
-              <div className="text-xs font-bold truncate">{strings.toolCheckUpdates}</div>
-              <div className="text-[11px] app-muted truncate">{strings.toolCheckUpdatesDesc}</div>
-            </div>
-          </div>
-          <span className="text-[11px] font-bold app-accent-text font-mono shrink-0">
-            v{strings.versionValue}
-          </span>
-        </button>
-      </section>
     </div>
   );
 };

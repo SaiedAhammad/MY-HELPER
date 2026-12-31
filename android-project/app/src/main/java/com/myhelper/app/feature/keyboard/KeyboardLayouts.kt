@@ -8,9 +8,9 @@ enum class KeyAction {
     SPACE,
     SYMBOLS,
     SYMBOLS_2,
+    NUMPAD,
     ALPHA,
     EMOJI,
-    GLOBE,
     COPY,
     PASTE,
     CUT,
@@ -56,50 +56,54 @@ object KeyboardLayouts {
         }
     }
 
+    /**
+     * Clean Gboard-style English QWERTY (NO globe icon, NO clutter).
+     * Hidden long-press shortcuts: C=Copy, V=Paste, X=Cut, A=Select All, Z=Undo.
+     */
     fun englishRows(shifted: Boolean, showNumberRow: Boolean): List<List<KeySpec>> {
         val rows = mutableListOf<List<KeySpec>>()
         if (showNumberRow) rows += numberRowFor(KeyboardLang.ENGLISH)
 
         rows += listOf(
-            charKey("q", "Q", "%", listOf("1", "%")),
-            charKey("w", "W", "\\", listOf("2", "\\")),
-            charKey("e", "E", "|", listOf("3", "è", "é", "ê", "ë")),
-            charKey("r", "R", "=", listOf("4", "=")),
-            charKey("t", "T", "[", listOf("5", "[", "]")),
-            charKey("y", "Y", "]", listOf("6", "]", "ý")),
-            charKey("u", "U", "<", listOf("7", "ù", "ú", "û", "ü")),
-            charKey("i", "I", ">", listOf("8", "ì", "í", "î", "ï")),
-            charKey("o", "O", "{", listOf("9", "ò", "ó", "ô", "ö")),
-            charKey("p", "P", "}", listOf("0", "{", "}"))
+            charKey("q", "Q", "1", listOf("1", "%")),
+            charKey("w", "W", "2", listOf("2", "\\")),
+            charKey("e", "E", "3", listOf("3", "è", "é", "ê", "ë")),
+            charKey("r", "R", "4", listOf("4", "=")),
+            charKey("t", "T", "5", listOf("5", "[", "]")),
+            charKey("y", "Y", "6", listOf("6", "]", "ý")),
+            charKey("u", "U", "7", listOf("7", "ù", "ú", "û", "ü")),
+            charKey("i", "I", "8", listOf("8", "ì", "í", "î", "ï")),
+            charKey("o", "O", "9", listOf("9", "ò", "ó", "ô", "ö")),
+            charKey("p", "P", "0", listOf("0", "{", "}"))
         )
         rows += listOf(
-            charKey("a", "A", "@", listOf("@", "à", "á", "â", "ä", "Select All"), shortcut = KeyAction.SELECT_ALL),
-            charKey("s", "S", "#", listOf("#", "ß", "$")),
-            charKey("d", "D", "৳", listOf("৳", "$", "€", "£")),
-            charKey("f", "F", "-", listOf("-", "_", "—")),
-            charKey("g", "G", "&", listOf("&")),
-            charKey("h", "H", "+", listOf("+")),
-            charKey("j", "J", "*", listOf("*")),
-            charKey("k", "K", "(", listOf("(", "<")),
-            charKey("l", "L", ")", listOf(")", ">"))
+            charKey("a", "A", null, listOf("@", "à", "á", "Select All"), shortcut = KeyAction.SELECT_ALL),
+            charKey("s", "S", null, listOf("#", "ß", "$")),
+            charKey("d", "D", null, listOf("৳", "$", "€", "£")),
+            charKey("f", "F", null, listOf("-", "_", "—")),
+            charKey("g", "G", null, listOf("&")),
+            charKey("h", "H", null, listOf("+")),
+            charKey("j", "J", null, listOf("*")),
+            charKey("k", "K", null, listOf("(", "<")),
+            charKey("l", "L", null, listOf(")", ">"))
         )
         rows += listOf(
-            KeySpec(label = "⇧", action = KeyAction.SHIFT, weight = 1.45f),
-            charKey("z", "Z", "↶", listOf("Undo", "~"), shortcut = KeyAction.UNDO),
-            charKey("x", "X", "✂", listOf("Cut", "\""), shortcut = KeyAction.CUT),
-            charKey("c", "C", "⧉", listOf("Copy", "ç", "'"), shortcut = KeyAction.COPY),
-            charKey("v", "V", "📋", listOf("Paste", "/"), shortcut = KeyAction.PASTE),
-            charKey("b", "B", ";", listOf(";", ":")),
-            charKey("n", "N", "!", listOf("!", "ñ")),
-            charKey("m", "M", "?", listOf("?", "…")),
-            KeySpec(label = "⌫", action = KeyAction.BACKSPACE, weight = 1.45f)
+            KeySpec(label = "SHIFT", action = KeyAction.SHIFT, weight = 1.45f),
+            charKey("z", "Z", null, listOf("Undo", "~"), shortcut = KeyAction.UNDO),
+            charKey("x", "X", null, listOf("Cut", "\""), shortcut = KeyAction.CUT),
+            charKey("c", "C", null, listOf("Copy", "ç", "'"), shortcut = KeyAction.COPY),
+            charKey("v", "V", null, listOf("Paste", "/"), shortcut = KeyAction.PASTE),
+            charKey("b", "B", null, listOf(";", ":")),
+            charKey("n", "N", null, listOf("!", "ñ")),
+            charKey("m", "M", null, listOf("?", "…")),
+            KeySpec(label = "BACK", action = KeyAction.BACKSPACE, weight = 1.45f)
         )
         rows += bottomRow(KeyboardLang.ENGLISH, periodChar = ".", commaChar = ",")
         return if (shifted) applyShift(rows) else rows
     }
 
     /**
-     * Authentic Ridmik Bangla Probhat layout matching the user's screenshot:
+     * Authentic Ridmik Bangla Probhat layout matching the user's reference screenshot:
      * Row 1: দ(ধ) ূ(ঊ) ী(ঈ) র(ড়) ট(ঠ) এ(ঐ) ু(উ) ি(ই) ও(ঔ) প(ফ) ে(ৈ) ো(ৌ)
      * Row 2: া(অ) স(ষ) ড(ঢ) ত(থ) গ(ঘ) হ(ঃ) জ(ঝ) ক(খ) ল(ং)
      * Row 3: য়(্য) শ(ঢ়) চ(ছ) আ(ঋ) ব(ভ) ন(ণ) ম(ঙ) ৃ(ঁ) ্(ৎ)
@@ -134,7 +138,7 @@ object KeyboardLayouts {
             bnKey("ল", "ং", listOf("ং", "ল্প", "ল্ল"))
         )
         rows += listOf(
-            KeySpec(label = "⇧", action = KeyAction.SHIFT, weight = 1.35f),
+            KeySpec(label = "SHIFT", action = KeyAction.SHIFT, weight = 1.35f),
             bnKey("য়", "্য", listOf("্য", "য")),
             bnKey("শ", "ঢ়", listOf("ঢ়", "শ্র", "শ্ব")),
             bnKey("চ", "ছ", listOf("ছ", "চ্ছ")),
@@ -144,7 +148,7 @@ object KeyboardLayouts {
             bnKey("ম", "ঙ", listOf("ঙ", "্ম", "ম্প")),
             bnKey("ৃ", "ঁ", listOf("ঁ", "ঽ", "<", ">")),
             bnKey("্", "ৎ", listOf("ৎ", "্", "্য", "্র")),
-            KeySpec(label = "⌫", action = KeyAction.BACKSPACE, weight = 1.35f)
+            KeySpec(label = "BACK", action = KeyAction.BACKSPACE, weight = 1.35f)
         )
         rows += bottomRow(KeyboardLang.BANGLA_PROBHAT, periodChar = "।", commaChar = ",")
         return if (shifted) applyShift(rows) else rows
@@ -181,7 +185,7 @@ object KeyboardLayouts {
             arKey("ط", "\"", listOf("ظ"))
         )
         rows += listOf(
-            KeySpec(label = "⇧", action = KeyAction.SHIFT, weight = 1.35f),
+            KeySpec(label = "SHIFT", action = KeyAction.SHIFT, weight = 1.35f),
             arKey("ئ", "~", listOf("ئ")),
             arKey("ء", "ْ", listOf("ْ")),
             arKey("ؤ", "}", listOf("ؤ")),
@@ -192,17 +196,36 @@ object KeyboardLayouts {
             arKey("و", ",", listOf("ؤ")),
             arKey("ز", ".", listOf("ژ")),
             arKey("ظ", "؟", listOf("؟", "!")),
-            KeySpec(label = "⌫", action = KeyAction.BACKSPACE, weight = 1.35f)
+            KeySpec(label = "BACK", action = KeyAction.BACKSPACE, weight = 1.35f)
         )
         rows += bottomRow(KeyboardLang.ARABIC, periodChar = ".", commaChar = "،")
         return if (shifted) applyShift(rows) else rows
     }
 
+    /**
+     * Exact Gboard Symbols 1 layout matching Screenshot 2 (NO globe icon!).
+     */
     fun symbols1Rows(lang: KeyboardLang): List<List<KeySpec>> {
         val row0 = numberRowFor(lang)
-        val rows = listOf(
+        val alphaLabel = when (lang) {
+            KeyboardLang.BANGLA_PROBHAT -> "কখগ"
+            KeyboardLang.ARABIC -> "أبج"
+            KeyboardLang.ENGLISH -> "ABC"
+        }
+        return listOf(
             row0,
-            listOf("@", "#", "৳", "_", "&", "-", "+", "(", ")", "/").map { KeySpec(it, it) },
+            listOf(
+                KeySpec("@", "@"),
+                KeySpec("#", "#"),
+                KeySpec("$", "$", longPressOptions = listOf("৳", "€", "£", "¥", "¢")),
+                KeySpec("_", "_"),
+                KeySpec("&", "&"),
+                KeySpec("-", "-", longPressOptions = listOf("—", "–")),
+                KeySpec("+", "+"),
+                KeySpec("(", "("),
+                KeySpec(")", ")"),
+                KeySpec("/", "/", longPressOptions = listOf("\\"))
+            ),
             listOf(
                 KeySpec("=\\<", action = KeyAction.SYMBOLS_2, weight = 1.45f),
                 KeySpec("*", "*"),
@@ -212,43 +235,49 @@ object KeyboardLayouts {
                 KeySpec(";", ";"),
                 KeySpec("!", "!"),
                 KeySpec("?", "?"),
-                KeySpec("⌫", action = KeyAction.BACKSPACE, weight = 1.45f)
+                KeySpec("BACK", action = KeyAction.BACKSPACE, weight = 1.45f)
             ),
             listOf(
-                KeySpec(if (lang == KeyboardLang.BANGLA_PROBHAT) "কখগ" else if (lang == KeyboardLang.ARABIC) "أبج" else "ABC", action = KeyAction.ALPHA, weight = 1.4f),
+                KeySpec(alphaLabel, action = KeyAction.ALPHA, weight = 1.4f),
                 KeySpec(",", ","),
-                KeySpec("🌐", action = KeyAction.GLOBE, weight = 0.9f),
+                KeySpec("12\n34", action = KeyAction.NUMPAD, weight = 0.95f),
                 KeySpec(lang.displayLabel, action = KeyAction.SPACE, weight = 3.9f),
                 KeySpec(if (lang == KeyboardLang.BANGLA_PROBHAT) "।" else ".", if (lang == KeyboardLang.BANGLA_PROBHAT) "।" else "."),
-                KeySpec("↵", action = KeyAction.ENTER, weight = 1.45f)
+                KeySpec("ENTER", action = KeyAction.ENTER, weight = 1.45f)
             )
         )
-        return rows
     }
 
-    fun symbols2Rows(lang: KeyboardLang): List<List<KeySpec>> = listOf(
-        listOf("~", "`", "|", "•", "√", "π", "÷", "×", "§", "Δ").map { KeySpec(it, it) },
-        listOf("£", "¢", "€", "¥", "^", "°", "=", "{", "}", "\\").map { KeySpec(it, it) },
-        listOf(
-            KeySpec("?123", action = KeyAction.SYMBOLS, weight = 1.45f),
-            KeySpec("%", "%"),
-            KeySpec("©", "©"),
-            KeySpec("®", "®"),
-            KeySpec("™", "™"),
-            KeySpec("✓", "✓"),
-            KeySpec("[", "["),
-            KeySpec("]", "]"),
-            KeySpec("⌫", action = KeyAction.BACKSPACE, weight = 1.45f)
-        ),
-        listOf(
-            KeySpec(if (lang == KeyboardLang.BANGLA_PROBHAT) "কখগ" else if (lang == KeyboardLang.ARABIC) "أبج" else "ABC", action = KeyAction.ALPHA, weight = 1.4f),
-            KeySpec("<", "<"),
-            KeySpec(">", ">"),
-            KeySpec(lang.displayLabel, action = KeyAction.SPACE, weight = 3.9f),
-            KeySpec("…", "…"),
-            KeySpec("↵", action = KeyAction.ENTER, weight = 1.45f)
+    fun symbols2Rows(lang: KeyboardLang): List<List<KeySpec>> {
+        val alphaLabel = when (lang) {
+            KeyboardLang.BANGLA_PROBHAT -> "কখগ"
+            KeyboardLang.ARABIC -> "أبج"
+            KeyboardLang.ENGLISH -> "ABC"
+        }
+        return listOf(
+            listOf("~", "`", "|", "•", "√", "π", "÷", "×", "§", "Δ").map { KeySpec(it, it) },
+            listOf("৳", "£", "€", "¥", "^", "°", "=", "{", "}", "\\").map { KeySpec(it, it) },
+            listOf(
+                KeySpec(if (lang == KeyboardLang.BANGLA_PROBHAT) "?১২৩" else "?123", action = KeyAction.SYMBOLS, weight = 1.45f),
+                KeySpec("%", "%"),
+                KeySpec("©", "©"),
+                KeySpec("®", "®"),
+                KeySpec("™", "™"),
+                KeySpec("✓", "✓"),
+                KeySpec("[", "["),
+                KeySpec("]", "]"),
+                KeySpec("BACK", action = KeyAction.BACKSPACE, weight = 1.45f)
+            ),
+            listOf(
+                KeySpec(alphaLabel, action = KeyAction.ALPHA, weight = 1.4f),
+                KeySpec("<", "<"),
+                KeySpec(">", ">"),
+                KeySpec(lang.displayLabel, action = KeyAction.SPACE, weight = 3.9f),
+                KeySpec("…", "…"),
+                KeySpec("ENTER", action = KeyAction.ENTER, weight = 1.45f)
+            )
         )
-    )
+    }
 
     fun numpadRows(lang: KeyboardLang): List<List<KeySpec>> {
         val d = when (lang) {
@@ -256,34 +285,68 @@ object KeyboardLayouts {
             KeyboardLang.ARABIC -> NUMBER_ROW_AR
             KeyboardLang.ENGLISH -> NUMBER_ROW_EN
         }
+        val alphaLabel = when (lang) {
+            KeyboardLang.BANGLA_PROBHAT -> "কখগ"
+            KeyboardLang.ARABIC -> "أبج"
+            KeyboardLang.ENGLISH -> "ABC"
+        }
         return listOf(
-            listOf(KeySpec("+", "+"), KeySpec(d[1], d[1], weight = 1.3f), KeySpec(d[2], d[2], weight = 1.3f), KeySpec(d[3], d[3], weight = 1.3f), KeySpec("⌫", action = KeyAction.BACKSPACE, weight = 1.1f)),
+            listOf(KeySpec("+", "+"), KeySpec(d[1], d[1], weight = 1.3f), KeySpec(d[2], d[2], weight = 1.3f), KeySpec(d[3], d[3], weight = 1.3f), KeySpec("BACK", action = KeyAction.BACKSPACE, weight = 1.1f)),
             listOf(KeySpec("-", "-"), KeySpec(d[4], d[4], weight = 1.3f), KeySpec(d[5], d[5], weight = 1.3f), KeySpec(d[6], d[6], weight = 1.3f), KeySpec("×", "×", weight = 1.1f)),
             listOf(KeySpec("৳", "৳"), KeySpec(d[7], d[7], weight = 1.3f), KeySpec(d[8], d[8], weight = 1.3f), KeySpec(d[9], d[9], weight = 1.3f), KeySpec("÷", "÷", weight = 1.1f)),
             listOf(
-                KeySpec("ABC", action = KeyAction.ALPHA, weight = 1.1f),
+                KeySpec(alphaLabel, action = KeyAction.ALPHA, weight = 1.1f),
                 KeySpec(",", ",", weight = 1.1f),
                 KeySpec(d[0], d[0], weight = 1.3f),
                 KeySpec(".", ".", weight = 1.1f),
-                KeySpec("↵", action = KeyAction.ENTER, weight = 1.3f)
+                KeySpec("ENTER", action = KeyAction.ENTER, weight = 1.3f)
             )
         )
     }
 
+    /**
+     * Exact Gboard bottom row — NO Globe button!
+     * [?123] [Emoji] [,] [   Language   ] [.] [Enter]
+     */
     private fun bottomRow(lang: KeyboardLang, periodChar: String, commaChar: String): List<KeySpec> = listOf(
-        KeySpec(label = "?123", action = KeyAction.SYMBOLS, weight = 1.35f),
-        KeySpec(label = "☺", action = KeyAction.EMOJI, weight = 0.9f),
-        KeySpec(label = commaChar, output = commaChar, hint = "!", longPressOptions = listOf("!", "?", ";", ":", "৳", "@"), weight = 0.85f),
-        KeySpec(label = "🌐", action = KeyAction.GLOBE, weight = 0.85f),
-        KeySpec(label = "◀  ${lang.displayLabel}  ▶", action = KeyAction.SPACE, weight = 3.3f),
-        KeySpec(label = periodChar, output = periodChar, hint = "?", longPressOptions = listOf(".", ",", "?", "!", "।", "—", "…"), weight = 0.85f),
-        KeySpec(label = "↵", action = KeyAction.ENTER, weight = 1.35f)
+        KeySpec(
+            label = if (lang == KeyboardLang.BANGLA_PROBHAT) "?১২৩" else "?123",
+            action = KeyAction.SYMBOLS,
+            weight = 1.38f
+        ),
+        KeySpec(
+            label = "EMOJI",
+            action = KeyAction.EMOJI,
+            weight = 0.92f
+        ),
+        KeySpec(
+            label = commaChar,
+            output = commaChar,
+            longPressOptions = listOf("!", "?", ";", ":", "৳", "@"),
+            weight = 0.86f
+        ),
+        KeySpec(
+            label = if (lang == KeyboardLang.BANGLA_PROBHAT) "◄  প্রভাত  ►" else lang.displayLabel,
+            action = KeyAction.SPACE,
+            weight = 3.9f
+        ),
+        KeySpec(
+            label = periodChar,
+            output = periodChar,
+            longPressOptions = listOf(".", ",", "?", "!", "।", "—", "…"),
+            weight = 0.86f
+        ),
+        KeySpec(
+            label = "ENTER",
+            action = KeyAction.ENTER,
+            weight = 1.38f
+        )
     )
 
     private fun charKey(
         lower: String,
         upper: String,
-        hint: String,
+        hint: String?,
         longPress: List<String>,
         shortcut: KeyAction? = null
     ) = KeySpec(
@@ -320,7 +383,7 @@ object KeyboardLayouts {
                 key.copy(
                     label = key.shiftLabel,
                     output = key.shiftOutput ?: key.shiftLabel,
-                    hint = key.label
+                    hint = if (key.hint != null && key.hint.length == 1 && !key.hint[0].isDigit()) key.label else key.hint
                 )
             } else key
         }

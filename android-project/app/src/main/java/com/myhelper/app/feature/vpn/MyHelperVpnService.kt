@@ -89,6 +89,7 @@ class MyHelperVpnService : VpnService() {
 
     private val physicalNetworkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
+            runCatching { setUnderlyingNetworks(arrayOf(network)) }
             val previous = lastObservedNetwork
             lastObservedNetwork = network
             if (previous == null || previous == network) return
@@ -96,7 +97,7 @@ class MyHelperVpnService : VpnService() {
             val h = engineHandle
             if (h == 0L) return
             val now = SystemClock.elapsedRealtime()
-            if (now - lastNetworkReconnectAtMs < 2_000L) return
+            if (now - lastNetworkReconnectAtMs < 4_000L) return
             lastNetworkReconnectAtMs = now
             serviceScope.launch {
                 runCatching { OpenVpn3Native.nativeReconnect(h, 0) }
@@ -106,6 +107,7 @@ class MyHelperVpnService : VpnService() {
         override fun onLost(network: Network) {
             if (lastObservedNetwork == network) {
                 lastObservedNetwork = null
+                runCatching { setUnderlyingNetworks(null) }
             }
         }
     }
