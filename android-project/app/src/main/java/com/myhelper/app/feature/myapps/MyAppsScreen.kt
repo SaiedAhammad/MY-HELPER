@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.myhelper.app.R
 import com.myhelper.app.core.data.WebAppEntity
+import com.myhelper.app.feature.window.MultiWindowToolActivity
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -137,18 +139,31 @@ fun MyAppsSection(
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onBackground
             )
-            Button(
-                onClick = {
-                    editing = null
-                    nameInput = ""
-                    urlInput = ""
-                    showDialog = true
-                },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.tool_add_app), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                IconButton(
+                    onClick = { MultiWindowToolActivity.open(context, MultiWindowToolActivity.TOOL_MY_APPS) },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.OpenInNew,
+                        contentDescription = "Open in new window",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Button(
+                    onClick = {
+                        editing = null
+                        nameInput = ""
+                        urlInput = ""
+                        showDialog = true
+                    },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.tool_add_app), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
 

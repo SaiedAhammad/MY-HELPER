@@ -109,6 +109,15 @@
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <activity
+            android:name=".feature.window.MultiWindowToolActivity"
+            android:exported="false"
+            android:documentLaunchMode="always"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
+            android:theme="@style/Theme.MyHelper" />
+
         <service
             android:name=".feature.downloads.DownloadForegroundService"
             android:exported="false"

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.myhelper.app.feature.window.MultiWindowToolActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -974,6 +976,22 @@ fun CalculatorFullScreen(onClose: () -> Unit) {
                                         contentDescription = "History",
                                         tint = if (isHist) CalcOrange else Color.White,
                                         modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            MultiWindowToolActivity.open(context, MultiWindowToolActivity.TOOL_CALCULATOR)
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.OpenInNew,
+                                        contentDescription = "Open in new window",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
                                 Box(

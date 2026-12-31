@@ -267,15 +267,37 @@ fun HomeScreen(
     var activeHubName by rememberSaveable { mutableStateOf<String?>(null) }
     var activeToolName by rememberSaveable { mutableStateOf<String?>(null) }
 
+    // Hoisted scroll states so pressing Back from any Hub, Tool, or My Apps preserves exact scroll position
+    val homeScrollState = rememberScrollState()
+    val myAppsScrollState = rememberScrollState()
+    val hubTranslatorScroll = rememberScrollState()
+    val hubPdfDocsScroll = rememberScrollState()
+    val hubMediaScroll = rememberScrollState()
+    val hubSecurityScroll = rememberScrollState()
+    val hubFinanceScroll = rememberScrollState()
+    val hubUtilitiesScroll = rememberScrollState()
+
     val activeHub = activeHubName?.let { name ->
         TOOL_HUBS.firstOrNull { it.id.name == name }
     }
+    val activeHubScrollState = when (activeHub?.id) {
+        HubId.Translator -> hubTranslatorScroll
+        HubId.PdfDocs -> hubPdfDocsScroll
+        HubId.Media -> hubMediaScroll
+        HubId.Security -> hubSecurityScroll
+        HubId.Finance -> hubFinanceScroll
+        HubId.Utilities -> hubUtilitiesScroll
+        null -> homeScrollState
+    }
 
-    // Intercept system Back while inside My Apps or any Hub so it returns to Home
+    // Intercept system Back: Tool -> Hub Grid -> Home
     BackHandler(enabled = showMyApps) {
         showMyApps = false
     }
-    BackHandler(enabled = !showMyApps && activeHub != null) {
+    BackHandler(enabled = !showMyApps && activeHub != null && activeToolName != null) {
+        activeToolName = null
+    }
+    BackHandler(enabled = !showMyApps && activeHub != null && activeToolName == null) {
         activeHubName = null
         activeToolName = null
     }
@@ -356,7 +378,7 @@ fun HomeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(myAppsScrollState)
                     .padding(bottom = 148.dp)
             ) {
                 MyAppsSection(
@@ -371,9 +393,9 @@ fun HomeScreen(
     }
 
     if (activeHub != null) {
-        val currentTool = activeToolName
-            ?.let { t -> activeHub.tabs.firstOrNull { it.id.name == t }?.id }
-            ?: activeHub.tabs.first().id
+        val selectedToolDef = activeToolName?.let { t ->
+            activeHub.tabs.firstOrNull { it.id.name == t }
+        }
 
         Column(
             modifier = Modifier
@@ -398,8 +420,11 @@ fun HomeScreen(
                             .background(MaterialTheme.colorScheme.surface)
                             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
                             .clickable {
-                                activeHubName = null
-                                activeToolName = null
+                                if (selectedToolDef != null) {
+                                    activeToolName = null
+                                } else {
+                                    activeHubName = null
+                                }
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -413,7 +438,7 @@ fun HomeScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(activeHub.titleRes),
+                            text = if (selectedToolDef != null) stringResource(selectedToolDef.labelRes) else stringResource(activeHub.titleRes),
                             fontSize = 20.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onBackground,
@@ -421,7 +446,7 @@ fun HomeScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = stringResource(activeHub.descRes),
+                            text = if (selectedToolDef != null) stringResource(activeHub.titleRes) else stringResource(activeHub.descRes),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -448,123 +473,147 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
 
-            // Horizontal scrollable grouped tabs inside this Hub
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                activeHub.tabs.forEach { tab ->
-                    val selected = tab.id == currentTool
-                    val shape = RoundedCornerShape(14.dp)
-                    Row(
-                        modifier = Modifier
-                            .clip(shape)
-                            .then(
-                                if (selected) {
-                                    Modifier.background(
-                                        Brush.linearGradient(listOf(activeHub.gradStart, activeHub.gradEnd))
-                                    )
-                                } else {
-                                    Modifier
+            if (selectedToolDef == null) {
+                // Compact 2-column app-icon grid sub-page for this Hub
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(activeHubScrollState)
+                        .padding(bottom = 148.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    activeHub.tabs.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            pair.forEach { tab ->
+                                val tileShape = RoundedCornerShape(13.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(18.dp))
                                         .background(MaterialTheme.colorScheme.surface)
-                                        .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-                                }
-                            )
-                            .clickable {
-                                if (tab.id == ToolId.Calculator) {
-                                    onOpenCalculator()
-                                } else {
-                                    activeToolName = tab.id.name
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+                                        .clickable {
+                                            if (tab.id == ToolId.Calculator) {
+                                                onOpenCalculator()
+                                            } else {
+                                                activeToolName = tab.id.name
+                                            }
+                                        }
+                                        .padding(horizontal = 11.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .shadow(
+                                                elevation = 6.dp,
+                                                shape = tileShape,
+                                                ambientColor = activeHub.gradEnd.copy(alpha = 0.45f),
+                                                spotColor = activeHub.gradEnd.copy(alpha = 0.55f)
+                                            )
+                                            .clip(tileShape)
+                                            .background(Brush.linearGradient(listOf(activeHub.gradStart, activeHub.gradEnd)))
+                                            .border(
+                                                1.dp,
+                                                Brush.verticalGradient(
+                                                    listOf(Color.White.copy(alpha = 0.5f), Color.White.copy(alpha = 0.1f))
+                                                ),
+                                                tileShape
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = stringResource(tab.labelRes),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        lineHeight = 15.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
                             }
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = null,
-                            tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = stringResource(tab.labelRes),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            when (currentTool) {
-                ToolId.TextTranslator -> TextTranslatorToolContent()
-                ToolId.LiveTranslator -> LiveTranslatorToolContent()
-                ToolId.PictureTranslator -> PictureTranslatorToolContent()
-                ToolId.ScreenTranslator -> ScreenTranslatorToolContent()
-                ToolId.ProEnglish -> ProEnglishToolContent()
-                ToolId.Dictionary -> DictionaryToolContent()
-                ToolId.PdfTools -> PdfToolsContent()
-                ToolId.PdfSplit -> PdfSplitExtractToolContent()
-                ToolId.DocScanner -> DocumentScannerToolContent()
-                ToolId.OcrScanner -> OcrScannerToolContent()
-                ToolId.AnalyzeDocs -> AnalyzeDocsToolContent()
-                ToolId.ZipTools -> ZipToolContent()
-                ToolId.ImageResizer -> ImageResizerToolContent()
-                ToolId.PassportPhoto -> PassportPhotoToolContent()
-                ToolId.VoiceRecorder -> VoiceRecorderToolContent()
-                ToolId.VideoToAudio -> VideoToAudioToolContent()
-                ToolId.MediaTrimmer -> MediaTrimmerToolContent()
-                ToolId.Locker -> LockerToolContent()
-                ToolId.PasswordManager -> PasswordManagerToolContent()
-                ToolId.AppLock -> AppLockToolContent()
-                ToolId.ExpenseTracker -> ExpenseTrackerToolContent()
-                ToolId.DebtLedger -> DebtLedgerToolContent()
-                ToolId.Calculator -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
-                            .padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.Calculate,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(40.dp)
-                        )
-                        Button(onClick = onOpenCalculator) {
-                            Text(if (isBn) "ক্যালকুলেটর খুলুন" else "Open Calculator")
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
-                ToolId.QrBarcode -> QrBarcodeToolContent()
-                ToolId.SpeedTest -> InternetSpeedTestToolContent()
-                ToolId.PrayerQibla -> PrayerQiblaToolContent()
-                ToolId.MyApps -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(bottom = 148.dp)
-                    ) {
-                        MyAppsSection(
-                            apps = webApps,
-                            onAddOrUpdate = onAddOrUpdateApp,
-                            onDelete = onDeleteApp,
-                            onLaunch = onLaunchWebApp
-                        )
+            } else {
+                when (selectedToolDef.id) {
+                    ToolId.TextTranslator -> TextTranslatorToolContent()
+                    ToolId.LiveTranslator -> LiveTranslatorToolContent()
+                    ToolId.PictureTranslator -> PictureTranslatorToolContent()
+                    ToolId.ScreenTranslator -> ScreenTranslatorToolContent()
+                    ToolId.ProEnglish -> ProEnglishToolContent()
+                    ToolId.Dictionary -> DictionaryToolContent()
+                    ToolId.PdfTools -> PdfToolsContent()
+                    ToolId.PdfSplit -> PdfSplitExtractToolContent()
+                    ToolId.DocScanner -> DocumentScannerToolContent()
+                    ToolId.OcrScanner -> OcrScannerToolContent()
+                    ToolId.AnalyzeDocs -> AnalyzeDocsToolContent()
+                    ToolId.ZipTools -> ZipToolContent()
+                    ToolId.ImageResizer -> ImageResizerToolContent()
+                    ToolId.PassportPhoto -> PassportPhotoToolContent()
+                    ToolId.VoiceRecorder -> VoiceRecorderToolContent()
+                    ToolId.VideoToAudio -> VideoToAudioToolContent()
+                    ToolId.MediaTrimmer -> MediaTrimmerToolContent()
+                    ToolId.Locker -> LockerToolContent()
+                    ToolId.PasswordManager -> PasswordManagerToolContent()
+                    ToolId.AppLock -> AppLockToolContent()
+                    ToolId.ExpenseTracker -> ExpenseTrackerToolContent()
+                    ToolId.DebtLedger -> DebtLedgerToolContent()
+                    ToolId.Calculator -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+                                .padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Calculate,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(40.dp)
+                            )
+                            Button(onClick = onOpenCalculator) {
+                                Text(if (isBn) "ক্যালকুলেটর খুলুন" else "Open Calculator")
+                            }
+                        }
+                    }
+                    ToolId.QrBarcode -> QrBarcodeToolContent()
+                    ToolId.SpeedTest -> InternetSpeedTestToolContent()
+                    ToolId.PrayerQibla -> PrayerQiblaToolContent()
+                    ToolId.MyApps -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = 148.dp)
+                        ) {
+                            MyAppsSection(
+                                apps = webApps,
+                                onAddOrUpdate = onAddOrUpdateApp,
+                                onDelete = onDeleteApp,
+                                onLaunch = onLaunchWebApp
+                            )
+                        }
                     }
                 }
             }
@@ -575,7 +624,7 @@ fun HomeScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(homeScrollState)
             .statusBarsPadding()
             .padding(horizontal = 20.dp)
             .padding(top = 14.dp, bottom = 148.dp)
@@ -982,7 +1031,7 @@ fun HomeScreen(
                             count = hub.tabs.size,
                             onClick = {
                                 activeHubName = hub.id.name
-                                activeToolName = hub.tabs.first().id.name
+                                activeToolName = null
                             }
                         )
                     }

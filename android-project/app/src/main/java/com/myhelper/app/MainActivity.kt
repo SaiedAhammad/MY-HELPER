@@ -28,6 +28,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,6 +80,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -101,6 +103,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import coil.compose.AsyncImage
 import com.myhelper.app.core.data.AppDatabase
+import com.myhelper.app.core.data.FirestoreCloudSync
 import com.myhelper.app.core.data.SettingsDataStore
 import com.myhelper.app.core.data.UserSettings
 import com.myhelper.app.core.data.WebAppEntity
@@ -235,6 +238,15 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            // Auto-sync Notes, My Apps, Downloads history & Custom AI with Cloud Firestore on launch/sign-in
+            LaunchedEffect(settings.userUid, settings.userRefreshToken) {
+                if (settings.userUid.isNotBlank() && settings.userRefreshToken.isNotBlank()) {
+                    withContext(Dispatchers.IO) {
+                        FirestoreCloudSync.syncAll(db, settings.userUid, settings.userRefreshToken)
+                    }
+                }
+            }
+
             var lastAutoUpdateCheckMs by remember { mutableLongStateOf(0L) }
             val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -353,21 +365,9 @@ class MainActivity : AppCompatActivity() {
                 pinnedAppState.value = null
             }
 
-            // Hierarchical Back handling so pressing Back never dumps the user straight out of the app
+            // Hierarchical Back handling for drawer & bottom tabs (overlay BackHandlers live inside each overlay so they always win priority over HomeScreen)
             BackHandler(enabled = drawerState.isOpen) {
                 scope.launch { drawerState.close() }
-            }
-            BackHandler(enabled = !drawerState.isOpen && launchedWebApp != null) {
-                launchedWebApp = null
-            }
-            BackHandler(enabled = !drawerState.isOpen && launchedWebApp == null && showDictionary) {
-                showDictionary = false
-            }
-            BackHandler(enabled = !drawerState.isOpen && launchedWebApp == null && !showDictionary && showKeyboardSettings) {
-                showKeyboardSettings = false
-            }
-            BackHandler(enabled = !drawerState.isOpen && launchedWebApp == null && !showDictionary && !showKeyboardSettings && showCalculator) {
-                showCalculator = false
             }
             BackHandler(
                 enabled = !drawerState.isOpen && launchedWebApp == null && !showDictionary && !showKeyboardSettings && !showCalculator && currentRoute != HelperTab.Home.name
@@ -375,81 +375,17 @@ class MainActivity : AppCompatActivity() {
                 currentRoute = HelperTab.Home.name
             }
 
+            val tabStateHolder = rememberSaveableStateHolder()
+
             MyHelperTheme(themeMode = settings.themeMode) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
                 ) {
-                    if (launchedWebApp != null) {
-                        key(launchedWebApp!!.id) {
-                            WebAppFullScreenView(
-                                app = launchedWebApp!!,
-                                onExit = { launchedWebApp = null }
-                            )
-                        }
-                    } else if (showDictionary) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.background)
-                                .statusBarsPadding()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 16.dp)
-                                .padding(top = 12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(MaterialTheme.colorScheme.surface)
-                                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-                                        .clickable { showDictionary = false },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.ArrowBack,
-                                        contentDescription = stringResource(R.string.back_label),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.tool_dictionary),
-                                        fontSize = 20.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = if (settings.language == "bn") "ইংরেজি, আরবি ও বাংলা অফলাইন অভিধান" else "Offline English, Arabic & Bangla dictionary",
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            DictionaryToolContent()
-                        }
-                    } else if (showKeyboardSettings) {
-                        KeyboardSettingsScreen(
-                            onClose = { showKeyboardSettings = false },
-                            onOpenDictionary = { showDictionary = true }
-                        )
-                    } else if (showCalculator) {
-                        CalculatorFullScreen(onClose = { showCalculator = false })
-                    } else {
-                        ModalNavigationDrawer(
+                    ModalNavigationDrawer(
                             drawerState = drawerState,
+                            gesturesEnabled = launchedWebApp == null && !showDictionary && !showKeyboardSettings && !showCalculator,
                             drawerContent = {
                                 ModalDrawerSheet(
                                     modifier = Modifier.width(290.dp),
@@ -559,12 +495,27 @@ class MainActivity : AppCompatActivity() {
                                     },
                                     label = "screenTransition"
                                 ) { route ->
+                                    tabStateHolder.SaveableStateProvider(route) {
                                     when (route) {
                                         HelperTab.Home.name -> HomeScreen(
                                             webApps = webApps,
                                             activeDownloadsCount = activeDlCount,
-                                            onAddOrUpdateApp = { entity -> scope.launch { db.webAppDao().insert(entity) } },
-                                            onDeleteApp = { id -> scope.launch { db.webAppDao().deleteById(id) } },
+                                            onAddOrUpdateApp = { entity ->
+                                                scope.launch {
+                                                    db.webAppDao().insert(entity)
+                                                    if (settings.userUid.isNotBlank() && settings.userRefreshToken.isNotBlank()) {
+                                                        FirestoreCloudSync.pushWebApp(settings.userUid, settings.userRefreshToken, entity)
+                                                    }
+                                                }
+                                            },
+                                            onDeleteApp = { id ->
+                                                scope.launch {
+                                                    db.webAppDao().deleteById(id)
+                                                    if (settings.userUid.isNotBlank() && settings.userRefreshToken.isNotBlank()) {
+                                                        FirestoreCloudSync.deleteWebApp(settings.userUid, settings.userRefreshToken, id)
+                                                    }
+                                                }
+                                            },
                                             onLaunchWebApp = { app -> launchedWebApp = app },
                                             onOpenCalculator = { showCalculator = true },
                                             onOpenKeyboard = { showKeyboardSettings = true },
@@ -626,7 +577,14 @@ class MainActivity : AppCompatActivity() {
                                                     )
                                                 }
                                             },
-                                            onDelete = { id -> scope.launch { db.downloadDao().deleteById(id) } },
+                                            onDelete = { id ->
+                                                scope.launch {
+                                                    db.downloadDao().deleteById(id)
+                                                    if (settings.userUid.isNotBlank() && settings.userRefreshToken.isNotBlank()) {
+                                                        FirestoreCloudSync.deleteDownload(settings.userUid, settings.userRefreshToken, id)
+                                                    }
+                                                }
+                                            },
                                             onOpenMenu = { scope.launch { drawerState.open() } }
                                         )
 
@@ -636,16 +594,44 @@ class MainActivity : AppCompatActivity() {
                                             onToggleChromeMode = { aiId, useChrome ->
                                                 scope.launch { settingsStore.toggleAiChromeMode(aiId, useChrome) }
                                             },
-                                            onAddCustomAi = { entity -> scope.launch { db.customAiDao().insert(entity) } },
-                                            onDeleteCustomAi = { id -> scope.launch { db.customAiDao().deleteById(id) } },
+                                            onAddCustomAi = { entity ->
+                                                scope.launch {
+                                                    db.customAiDao().insert(entity)
+                                                    if (settings.userUid.isNotBlank() && settings.userRefreshToken.isNotBlank()) {
+                                                        FirestoreCloudSync.pushCustomAi(settings.userUid, settings.userRefreshToken, entity)
+                                                    }
+                                                }
+                                            },
+                                            onDeleteCustomAi = { id ->
+                                                scope.launch {
+                                                    db.customAiDao().deleteById(id)
+                                                    if (settings.userUid.isNotBlank() && settings.userRefreshToken.isNotBlank()) {
+                                                        FirestoreCloudSync.deleteCustomAi(settings.userUid, settings.userRefreshToken, id)
+                                                    }
+                                                }
+                                            },
                                             onLaunchWebApp = { app -> launchedWebApp = app },
                                             onOpenMenu = { scope.launch { drawerState.open() } }
                                         )
 
                                         HelperTab.Notebook.name -> NotebookScreen(
                                             notes = notebookNotes,
-                                            onUpsertNote = { entity -> scope.launch { db.notebookNoteDao().upsert(entity) } },
-                                            onDeleteNote = { id -> scope.launch { db.notebookNoteDao().deleteById(id) } },
+                                            onUpsertNote = { entity ->
+                                                scope.launch {
+                                                    db.notebookNoteDao().upsert(entity)
+                                                    if (settings.userUid.isNotBlank() && settings.userRefreshToken.isNotBlank()) {
+                                                        FirestoreCloudSync.pushNote(settings.userUid, settings.userRefreshToken, entity)
+                                                    }
+                                                }
+                                            },
+                                            onDeleteNote = { id ->
+                                                scope.launch {
+                                                    db.notebookNoteDao().deleteById(id)
+                                                    if (settings.userUid.isNotBlank() && settings.userRefreshToken.isNotBlank()) {
+                                                        FirestoreCloudSync.deleteNote(settings.userUid, settings.userRefreshToken, id)
+                                                    }
+                                                }
+                                            },
                                             onOpenMenu = { scope.launch { drawerState.open() } }
                                         )
 
@@ -660,6 +646,7 @@ class MainActivity : AppCompatActivity() {
                                             onOpenMenu = { scope.launch { drawerState.open() } }
                                         )
                                     }
+                                    }
                                 }
 
                                 if (currentRoute != "Settings") {
@@ -669,6 +656,91 @@ class MainActivity : AppCompatActivity() {
                                         modifier = Modifier.align(Alignment.BottomCenter)
                                     )
                                 }
+                            }
+                        }
+
+                    // Opaque full-screen overlays stacked ON TOP so Home, Hubs & tabs keep exact scroll positions underneath
+                    if (showCalculator) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.background)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {}
+                                )
+                        ) {
+                            BackHandler(enabled = !drawerState.isOpen && launchedWebApp == null && !showDictionary && !showKeyboardSettings) {
+                                showCalculator = false
+                            }
+                            CalculatorFullScreen(onClose = { showCalculator = false })
+                        }
+                    }
+
+                    if (showKeyboardSettings) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.background)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {}
+                                )
+                        ) {
+                            BackHandler(enabled = !drawerState.isOpen && launchedWebApp == null && !showDictionary) {
+                                showKeyboardSettings = false
+                            }
+                            KeyboardSettingsScreen(
+                                onClose = { showKeyboardSettings = false },
+                                onOpenDictionary = { showDictionary = true }
+                            )
+                        }
+                    }
+
+                    if (showDictionary) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.background)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {}
+                                )
+                                .statusBarsPadding()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp)
+                                .padding(top = 12.dp)
+                        ) {
+                            BackHandler(enabled = !drawerState.isOpen && launchedWebApp == null) {
+                                showDictionary = false
+                            }
+                            DictionaryToolContent(onBack = { showDictionary = false })
+                        }
+                    }
+
+                    val activeWebApp = launchedWebApp
+                    if (activeWebApp != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.background)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {}
+                                )
+                        ) {
+                            BackHandler(enabled = !drawerState.isOpen) {
+                                launchedWebApp = null
+                            }
+                            key(activeWebApp.id) {
+                                WebAppFullScreenView(
+                                    app = activeWebApp,
+                                    onExit = { launchedWebApp = null }
+                                )
                             }
                         }
                     }

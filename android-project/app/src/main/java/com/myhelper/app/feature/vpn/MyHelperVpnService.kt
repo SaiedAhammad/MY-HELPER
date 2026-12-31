@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -133,7 +134,12 @@ class MyHelperVpnService : VpnService() {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            startForeground(NOTIFICATION_ID, buildNotification("Reconnecting VPN…", false))
+            if (!safeStartForeground(buildNotification("Reconnecting VPN…", false))) {
+                vpnPrefs.vpnSessionActive = false
+                updateState(VpnRuntimeState(status = VpnStatus.DISCONNECTED))
+                stopSelf()
+                return START_NOT_STICKY
+            }
             serviceScope.launch {
                 val imported = VpnGateRepository.loadImportedProfiles(applicationContext)
                 val cached = VpnGateRepository.loadCachedServers(applicationContext)
@@ -214,7 +220,16 @@ class MyHelperVpnService : VpnService() {
                 pendingQueue = queue
                 queueIndex = 0
                 val first = queue.first()
-                startForeground(NOTIFICATION_ID, buildNotification("Connecting to ${first.name}…", false))
+                if (!safeStartForeground(buildNotification("Connecting to ${first.name}…", false))) {
+                    updateState(
+                        VpnRuntimeState(
+                            status = VpnStatus.ERROR,
+                            errorMessage = "Could not start VPN foreground service."
+                        )
+                    )
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 connectServerFromQueue(0)
             }
         }
@@ -793,6 +808,17 @@ class MyHelperVpnService : VpnService() {
         stopEngineOnly()
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun safeStartForeground(notification: android.app.Notification): Boolean {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        }.getOrDefault(false)
     }
 
     private fun ensureChannel() {

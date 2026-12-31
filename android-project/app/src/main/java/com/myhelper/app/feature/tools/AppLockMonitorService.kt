@@ -60,10 +60,18 @@ class AppLockMonitorService : Service() {
             return START_NOT_STICKY
         }
         val notif = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIF_ID, notif)
+        val startedFg = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIF_ID, notif)
+            }
+            true
+        }.getOrDefault(false)
+        if (!startedFg) {
+            AppLockPrefs.setServiceRunning(false)
+            stopSelf()
+            return START_NOT_STICKY
         }
         AppLockPrefs.setServiceRunning(true)
         if (!runningLoop) {
@@ -159,15 +167,19 @@ class AppLockMonitorService : Service() {
 
         fun start(context: Context) {
             val i = Intent(context, AppLockMonitorService::class.java).apply { action = ACTION_START }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(i)
-            } else {
-                context.startService(i)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(i)
+                } else {
+                    context.startService(i)
+                }
             }
         }
 
         fun stop(context: Context) {
-            context.startService(Intent(context, AppLockMonitorService::class.java).apply { action = ACTION_STOP })
+            runCatching {
+                context.startService(Intent(context, AppLockMonitorService::class.java).apply { action = ACTION_STOP })
+            }
         }
     }
 }

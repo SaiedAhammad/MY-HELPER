@@ -22,21 +22,30 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +53,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +62,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +75,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.myhelper.app.R
+import com.myhelper.app.feature.window.MultiWindowToolActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -302,16 +314,27 @@ private fun saveDictFavs(context: Context, ids: Set<String>) {
 }
 
 @Composable
-fun DictionaryToolContent() {
+fun DictionaryToolContent(onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
     val isBn = stringResource(R.string.nav_home) == "হোম"
     val scope = rememberCoroutineScope()
 
-    var mode by remember { mutableStateOf(DictMode.EN_BN) }
-    var selectedCategory by remember { mutableStateOf("all") }
-    var visibleLimit by remember { mutableIntStateOf(150) }
-    var query by remember { mutableStateOf("") }
-    var showFavOnly by remember { mutableStateOf(false) }
+    var modeName by rememberSaveable { mutableStateOf(DictMode.EN_BN.name) }
+    val mode = remember(modeName) { runCatching { DictMode.valueOf(modeName) }.getOrDefault(DictMode.EN_BN) }
+    var selectedCategory by rememberSaveable { mutableStateOf("all") }
+    var visibleLimit by rememberSaveable { mutableIntStateOf(150) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var showFavOnly by rememberSaveable { mutableStateOf(false) }
+    var showModeMenu by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    var lastScrollResetKey by remember { mutableStateOf("$modeName:$selectedCategory") }
+    LaunchedEffect(modeName, selectedCategory) {
+        val nextKey = "$modeName:$selectedCategory"
+        if (nextKey != lastScrollResetKey) {
+            lastScrollResetKey = nextKey
+            listState.scrollToItem(0)
+        }
+    }
     var favIds by remember { mutableStateOf(loadDictFavs(context)) }
     var dataset by remember { mutableStateOf<Triple<List<DictItem>, List<DictItem>, List<DictItem>>?>(null) }
     var onlineItem by remember { mutableStateOf<DictItem?>(null) }
@@ -367,10 +390,14 @@ fun DictionaryToolContent() {
         }
     }
 
-    val categoryCounts = remember(activeList) {
+    val favFilteredBase = remember(activeList, showFavOnly, favIds) {
+        if (showFavOnly) activeList.filter { it.id in favIds } else activeList
+    }
+
+    val categoryCounts = remember(favFilteredBase) {
         val m = mutableMapOf<String, Int>()
-        m["all"] = activeList.size
-        activeList.forEach { item -> m[item.category] = (m[item.category] ?: 0) + 1 }
+        m["all"] = favFilteredBase.size
+        favFilteredBase.forEach { item -> m[item.category] = (m[item.category] ?: 0) + 1 }
         m
     }
 
@@ -403,37 +430,161 @@ fun DictionaryToolContent() {
         allFiltered.take(visibleLimit)
     }
 
+    val activeModeLabel = when (mode) {
+        DictMode.EN_BN -> "EN → বাংলা (${dataset?.first?.size ?: 0})"
+        DictMode.AR_BN -> "عربي → বাংলা (${dataset?.second?.size ?: 0})"
+        DictMode.BN_BN -> if (isBn) "বাংলা → বাংলা (${dataset?.third?.size ?: 0})" else "BN → BN (${dataset?.third?.size ?: 0})"
+    }
+
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 3 Dictionary Modes + Live Counts
+        // Compact header with active language subtitle & 3-dot language switcher menu
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            FilterChip(
-                selected = mode == DictMode.EN_BN,
-                onClick = { mode = DictMode.EN_BN; selectedCategory = "all"; visibleLimit = 150; onlineItem = null },
-                label = { Text("English (${dataset?.first?.size ?: 0})", fontSize = 12.sp) }
-            )
-            FilterChip(
-                selected = mode == DictMode.AR_BN,
-                onClick = { mode = DictMode.AR_BN; selectedCategory = "all"; visibleLimit = 150; onlineItem = null },
-                label = { Text("العربية (${dataset?.second?.size ?: 0})", fontSize = 12.sp) }
-            )
-            FilterChip(
-                selected = mode == DictMode.BN_BN,
-                onClick = { mode = DictMode.BN_BN; selectedCategory = "all"; visibleLimit = 150; onlineItem = null },
-                label = { Text(if (isBn) "বাংলা (${dataset?.third?.size ?: 0})" else "Bangla (${dataset?.third?.size ?: 0})", fontSize = 12.sp) }
-            )
-            FilterChip(
-                selected = showFavOnly,
-                onClick = { showFavOnly = !showFavOnly; visibleLimit = 150 },
-                label = { Text(if (isBn) "সংরক্ষিত (${favIds.size})" else "Saved (${favIds.size})", fontSize = 12.sp) }
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                if (onBack != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                            .clickable(onClick = onBack),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.back_label),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.tool_dictionary),
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (showFavOnly) {
+                            "${if (isBn) "সংরক্ষিত" else "Saved"} (${favIds.size}) · $activeModeLabel"
+                        } else activeModeLabel,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Box {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                        .clickable { showModeMenu = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        androidx.compose.material.icons.Icons.Rounded.MoreVert,
+                        contentDescription = "Language menu",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = showModeMenu,
+                    onDismissRequest = { showModeMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("EN → বাংলা (${dataset?.first?.size ?: 0})") },
+                        trailingIcon = {
+                            if (mode == DictMode.EN_BN && !showFavOnly) {
+                                Icon(androidx.compose.material.icons.Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                            }
+                        },
+                        onClick = {
+                            modeName = DictMode.EN_BN.name
+                            showFavOnly = false
+                            selectedCategory = "all"
+                            visibleLimit = 150
+                            onlineItem = null
+                            showModeMenu = false
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("عربي → বাংলা (${dataset?.second?.size ?: 0})") },
+                        trailingIcon = {
+                            if (mode == DictMode.AR_BN && !showFavOnly) {
+                                Icon(androidx.compose.material.icons.Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                            }
+                        },
+                        onClick = {
+                            modeName = DictMode.AR_BN.name
+                            showFavOnly = false
+                            selectedCategory = "all"
+                            visibleLimit = 150
+                            onlineItem = null
+                            showModeMenu = false
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (isBn) "বাংলা → বাংলা (${dataset?.third?.size ?: 0})" else "BN → BN (${dataset?.third?.size ?: 0})") },
+                        trailingIcon = {
+                            if (mode == DictMode.BN_BN && !showFavOnly) {
+                                Icon(androidx.compose.material.icons.Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                            }
+                        },
+                        onClick = {
+                            modeName = DictMode.BN_BN.name
+                            showFavOnly = false
+                            selectedCategory = "all"
+                            visibleLimit = 150
+                            onlineItem = null
+                            showModeMenu = false
+                        }
+                    )
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text(if (isBn) "সংরক্ষিত শব্দ (${favIds.size})" else "Saved words (${favIds.size})") },
+                        trailingIcon = {
+                            if (showFavOnly) {
+                                Icon(androidx.compose.material.icons.Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                            }
+                        },
+                        onClick = {
+                            showFavOnly = !showFavOnly
+                            visibleLimit = 150
+                            showModeMenu = false
+                        }
+                    )
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text(if (isBn) "আলাদা উইন্ডোতে খুলুন" else "Open in separate window") },
+                        leadingIcon = { Icon(androidx.compose.material.icons.Icons.Rounded.OpenInNew, null) },
+                        onClick = {
+                            showModeMenu = false
+                            MultiWindowToolActivity.open(context, MultiWindowToolActivity.TOOL_DICTIONARY)
+                        }
+                    )
+                }
+            }
         }
 
         // Category Filter Chips (Personal, Work, Military, Travel, Medical, Food, Time, Religion)
@@ -552,12 +703,27 @@ fun DictionaryToolContent() {
             }
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
                 contentPadding = PaddingValues(bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (displayed.isEmpty() && onlineItem == null) {
+                    item(key = "empty_state") {
+                        Text(
+                            text = if (showFavOnly) {
+                                if (isBn) "এই ক্যাটাগরিতে কোনো সংরক্ষিত শব্দ নেই।" else "No saved words in this category."
+                            } else {
+                                if (isBn) "কোনো শব্দ পাওয়া যায়নি। অন্য শব্দ লিখে খুঁজুন।" else "No matching words found."
+                            },
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp)
+                        )
+                    }
+                }
                 onlineItem?.let { net ->
                     item(key = net.id) {
                         DictionaryCard(

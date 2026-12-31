@@ -29,10 +29,12 @@ class ScreenTranslatorPermissionActivity : Activity() {
                 putExtra(ScreenTranslatorService.EXTRA_RESULT_DATA, data)
                 putExtra(ScreenTranslatorService.EXTRA_TARGET_LANG, targetLang)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(serviceIntent)
-            } else {
-                startService(serviceIntent)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(serviceIntent)
+                } else {
+                    startService(serviceIntent)
+                }
             }
         }
         finish()

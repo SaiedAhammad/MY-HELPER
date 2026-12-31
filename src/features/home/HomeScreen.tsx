@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -283,42 +283,126 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   });
 
+  const scrollPositionsRef = useRef<Record<string, number>>({});
+
+  const saveScroll = useCallback((key: string) => {
+    scrollPositionsRef.current[key] = window.scrollY;
+  }, []);
+
+  const restoreScroll = useCallback((key: string) => {
+    const y = scrollPositionsRef.current[key] ?? 0;
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: y, behavior: 'instant' as ScrollBehavior });
+    });
+  }, []);
+
+  const openCalcOverlay = useCallback(() => {
+    const key = showMyApps
+      ? 'myapps'
+      : activeHubId
+      ? (activeToolId ? `tool:${activeToolId}` : `hub:${activeHubId}`)
+      : 'home';
+    saveScroll(key);
+    setShowCalcOverlay(true);
+    try {
+      window.history.pushState({ myhelperCalc: true }, '');
+    } catch {
+      // ignore
+    }
+  }, [activeHubId, activeToolId, saveScroll, showMyApps]);
+
+  const closeCalcOverlay = useCallback(() => {
+    setShowCalcOverlay(false);
+    const key = showMyApps
+      ? 'myapps'
+      : activeHubId
+      ? (activeToolId ? `tool:${activeToolId}` : `hub:${activeHubId}`)
+      : 'home';
+    restoreScroll(key);
+  }, [activeHubId, activeToolId, restoreScroll, showMyApps]);
+
+  const openKeyboardOverlay = useCallback(() => {
+    saveScroll('home');
+    setShowKeyboardOverlay(true);
+    try {
+      window.history.pushState({ myhelperKbd: true }, '');
+    } catch {
+      // ignore
+    }
+  }, [saveScroll]);
+
+  const closeKeyboardOverlay = useCallback(() => {
+    setShowKeyboardOverlay(false);
+    restoreScroll('home');
+  }, [restoreScroll]);
+
+  const openDictionaryOverlay = useCallback(() => {
+    saveScroll('home');
+    setShowDictionaryOverlay(true);
+    try {
+      window.history.pushState({ myhelperDict: true }, '');
+    } catch {
+      // ignore
+    }
+  }, [saveScroll]);
+
+  const closeDictionaryOverlay = useCallback(() => {
+    setShowDictionaryOverlay(false);
+    restoreScroll('home');
+  }, [restoreScroll]);
+
   const openMyApps = useCallback(() => {
+    saveScroll('home');
     setActiveHubId(null);
     setActiveToolId(null);
     setShowMyApps(true);
+    restoreScroll('myapps');
     try {
       window.history.pushState({ myhelperMyApps: true }, '');
     } catch {
       // ignore
     }
-  }, []);
+  }, [restoreScroll, saveScroll]);
 
   const closeMyApps = useCallback(() => {
     setShowMyApps(false);
-  }, []);
+    restoreScroll('home');
+  }, [restoreScroll]);
 
   const openHub = useCallback((hubId: HubId, preferredTool?: ToolId) => {
     const hub = HUBS.find((h) => h.id === hubId);
     if (!hub) return;
+    saveScroll('home');
     const nextTool = preferredTool && hub.tabs.some((t) => t.id === preferredTool)
       ? preferredTool
-      : hub.tabs[0].id;
+      : null;
     setShowMyApps(false);
     setActiveHubId(hubId);
     setActiveToolId(nextTool);
+    restoreScroll(nextTool ? `tool:${nextTool}` : `hub:${hubId}`);
     try {
       window.history.pushState({ myhelperHub: hubId, tool: nextTool }, '');
     } catch {
       // ignore
     }
-  }, []);
+  }, [restoreScroll, saveScroll]);
 
   const closeHub = useCallback(() => {
     setShowCalcOverlay(false);
     setActiveHubId(null);
     setActiveToolId(null);
-  }, []);
+    restoreScroll('home');
+  }, [restoreScroll]);
+
+  const handleHubBack = useCallback(() => {
+    if (activeToolId !== null) {
+      const prevHub = activeHubId;
+      setActiveToolId(null);
+      if (prevHub) restoreScroll(`hub:${prevHub}`);
+    } else {
+      closeHub();
+    }
+  }, [activeHubId, activeToolId, closeHub, restoreScroll]);
 
   // Persist active hub & tab for soft reloads
   useEffect(() => {
@@ -347,15 +431,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   useEffect(() => {
     const onPopState = () => {
       if (showKeyboardOverlay) {
-        setShowKeyboardOverlay(false);
+        closeKeyboardOverlay();
         return;
       }
       if (showDictionaryOverlay) {
-        setShowDictionaryOverlay(false);
+        closeDictionaryOverlay();
         return;
       }
       if (showCalcOverlay) {
-        setShowCalcOverlay(false);
+        closeCalcOverlay();
         return;
       }
       if (showMyApps) {
@@ -363,19 +447,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         return;
       }
       if (activeHubId !== null) {
-        closeHub();
+        handleHubBack();
       }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [activeHubId, closeHub, closeMyApps, showCalcOverlay, showDictionaryOverlay, showKeyboardOverlay, showMyApps]);
+  }, [activeHubId, closeCalcOverlay, closeDictionaryOverlay, closeKeyboardOverlay, closeMyApps, handleHubBack, showCalcOverlay, showDictionaryOverlay, showKeyboardOverlay, showMyApps]);
 
   const activeHub = activeHubId ? HUBS.find((h) => h.id === activeHubId) ?? null : null;
 
   if (showKeyboardOverlay) {
     return (
       <KeyboardPreviewPanel
-        onClose={() => setShowKeyboardOverlay(false)}
+        onClose={closeKeyboardOverlay}
         isBangla={isBangla}
         onShowToast={onShowToast}
       />
@@ -385,7 +469,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   if (showDictionaryOverlay) {
     return (
       <DictionaryPanel
-        onClose={() => setShowDictionaryOverlay(false)}
+        onClose={closeDictionaryOverlay}
         isBangla={isBangla}
         onShowToast={onShowToast}
       />
@@ -395,7 +479,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   if (showCalcOverlay) {
     return (
       <CalculatorPanel
-        onClose={() => setShowCalcOverlay(false)}
+        onClose={closeCalcOverlay}
         isBangla={isBangla}
         onShowToast={onShowToast}
       />
@@ -447,18 +531,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   }
 
   if (activeHub) {
-    const currentTool: ToolId =
-      activeToolId && activeHub.tabs.some((t) => t.id === activeToolId)
-        ? activeToolId
-        : activeHub.tabs[0].id;
+    const selectedTabDef = activeToolId
+      ? activeHub.tabs.find((t) => t.id === activeToolId) ?? null
+      : null;
+    const currentTool: ToolId | null = selectedTabDef ? selectedTabDef.id : null;
 
     return (
       <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-36 animate-page-enter">
-        <header className="flex items-center justify-between gap-3 mb-4">
+        <header className="flex items-center justify-between gap-3 mb-5">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={closeHub}
+              onClick={handleHubBack}
               aria-label={strings.navHome}
               className="w-11 h-11 rounded-2xl app-card border flex items-center justify-center soft-3d-card cursor-pointer helper-press shrink-0"
             >
@@ -466,10 +550,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </button>
             <div className="min-w-0">
               <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight truncate">
-                {isBangla ? activeHub.titleBn : activeHub.titleEn}
+                {selectedTabDef
+                  ? (isBangla ? selectedTabDef.labelBn : selectedTabDef.labelEn)
+                  : (isBangla ? activeHub.titleBn : activeHub.titleEn)}
               </h1>
               <p className="text-[11px] app-muted truncate">
-                {isBangla ? activeHub.descBn : activeHub.descEn}
+                {selectedTabDef
+                  ? (isBangla ? activeHub.titleBn : activeHub.titleEn)
+                  : (isBangla ? activeHub.descBn : activeHub.descEn)}
               </p>
             </div>
           </div>
@@ -483,50 +571,48 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </button>
         </header>
 
-        {/* Scrollable grouped tool tabs inside this Hub */}
-        <div
-          role="tablist"
-          aria-label={isBangla ? activeHub.titleBn : activeHub.titleEn}
-          className="flex items-center gap-2 overflow-x-auto pb-2 mb-5 no-scrollbar"
-        >
-          {activeHub.tabs.map((tab) => {
-            const TabIcon = tab.icon;
-            const selected = currentTool === tab.id;
-            return (
-              <button
-                key={tab.id}
-                role="tab"
-                type="button"
-                aria-selected={selected}
-                onClick={() => {
-                  if (tab.id === 'calculator') {
-                    setShowCalcOverlay(true);
-                    return;
-                  }
-                  setActiveToolId(tab.id);
-                }}
-                className={`shrink-0 min-h-[42px] px-3.5 rounded-2xl border text-xs font-bold flex items-center gap-2 transition-all cursor-pointer helper-press ${
-                  selected
-                    ? 'text-white border-transparent shadow-lg'
-                    : 'app-card hover:border-[#147D83]/60 dark:hover:border-[#7FF0E8]/60'
-                }`}
-                style={
-                  selected
-                    ? {
-                        background: `linear-gradient(135deg, ${activeHub.gradStart}, ${activeHub.gradEnd})`,
-                        boxShadow: `0 6px 16px -4px ${activeHub.glow}`,
-                      }
-                    : undefined
-                }
-              >
-                <TabIcon className="w-4 h-4 shrink-0" strokeWidth={2.2} />
-                <span className="whitespace-nowrap">
-                  {isBangla ? tab.labelBn : tab.labelEn}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        {/* Compact 2-column app-icon grid sub-page when no tool is open */}
+        {!currentTool && (
+          <div className="grid grid-cols-2 gap-3">
+            {activeHub.tabs.map((tab) => {
+              const TabIcon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    if (tab.id === 'calculator') {
+                      openCalcOverlay();
+                      return;
+                    }
+                    saveScroll(`hub:${activeHub.id}`);
+                    setActiveToolId(tab.id);
+                    requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior }));
+                    try {
+                      window.history.pushState({ myhelperHub: activeHub.id, tool: tab.id }, '');
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className="group text-left rounded-2xl app-card border p-3 soft-3d-card flex items-center gap-3 cursor-pointer helper-press hover:border-[#147D83]/60 dark:hover:border-[#7FF0E8]/60"
+                >
+                  <div
+                    className="relative w-10 h-10 rounded-[13px] flex items-center justify-center text-white shrink-0 overflow-hidden ring-1 ring-inset ring-white/35 transition-transform duration-200 group-hover:scale-105"
+                    style={{
+                      background: `linear-gradient(145deg, ${activeHub.gradStart} 0%, ${activeHub.gradEnd} 100%)`,
+                      boxShadow: `0 6px 14px -4px ${activeHub.glow}, inset 0 1px 1px rgba(255,255,255,0.5)`,
+                    }}
+                  >
+                    <TabIcon className="relative w-[19px] h-[19px]" strokeWidth={2.2} />
+                  </div>
+                  <span className="text-[13px] font-bold tracking-tight leading-snug line-clamp-2 flex-1">
+                    {isBangla ? tab.labelBn : tab.labelEn}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Render selected tool panel */}
         {currentTool === 'texttranslate' && (
@@ -601,7 +687,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => setShowCalcOverlay(true)}
+              onClick={openCalcOverlay}
               className="min-h-[44px] px-5 rounded-2xl bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black text-sm font-bold cursor-pointer helper-press"
             >
               {isBangla ? 'ক্যালকুলেটর খুলুন' : 'Open Calculator'}
@@ -708,7 +794,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* Quick Calculator Card */}
         <button
           type="button"
-          onClick={() => setShowCalcOverlay(true)}
+          onClick={openCalcOverlay}
           className="group text-left rounded-3xl app-card border p-3.5 sm:p-4 soft-3d-card flex items-center gap-3 cursor-pointer helper-press hover:border-[#EA580C]/60 dark:hover:border-[#FFB347]/60"
         >
           <div
@@ -740,10 +826,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* My Keyboard Card */}
         <button
           type="button"
-          onClick={() => {
-            setShowKeyboardOverlay(true);
-            try { window.history.pushState({ myhelperKbd: true }, ''); } catch { /* ignore */ }
-          }}
+          onClick={openKeyboardOverlay}
           className="group text-left rounded-3xl app-card border p-3.5 sm:p-4 soft-3d-card flex items-center gap-3 cursor-pointer helper-press hover:border-[#6366F1]/60 dark:hover:border-[#818CF8]/60"
         >
           <div
@@ -775,10 +858,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* Dictionary Card */}
         <button
           type="button"
-          onClick={() => {
-            setShowDictionaryOverlay(true);
-            try { window.history.pushState({ myhelperDict: true }, ''); } catch { /* ignore */ }
-          }}
+          onClick={openDictionaryOverlay}
           className="group text-left rounded-3xl app-card border p-3.5 sm:p-4 soft-3d-card flex items-center gap-3 cursor-pointer helper-press hover:border-[#0284C7]/60 dark:hover:border-[#38BDF8]/60"
         >
           <div
@@ -802,7 +882,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               {isBangla ? 'ডিকশনারি' : 'Dictionary'}
             </span>
             <p className="mt-0.5 text-[11px] app-muted truncate">
-              {isBangla ? '৫,৮৮২ শব্দ' : '5,882 Words'}
+              {isBangla ? '৫,৯৩৭ শব্দ' : '5,937 Words'}
             </p>
           </div>
         </button>

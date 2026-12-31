@@ -148,13 +148,21 @@ export default function App() {
     }
     return 'home';
   });
+  const tabScrollRef = useRef<Record<string, number>>({});
   const setActiveTab = useCallback((tab: TabId) => {
     setActiveTabState((prev) => {
-      if (tab !== prev && tab !== 'home') {
-        try {
-          window.history.pushState({ myhelperTab: tab }, '');
-        } catch {
-          // ignore
+      if (tab !== prev) {
+        tabScrollRef.current[prev] = window.scrollY;
+        const targetY = tabScrollRef.current[tab] ?? 0;
+        requestAnimationFrame(() => {
+          window.scrollTo({ top: targetY, behavior: 'instant' as ScrollBehavior });
+        });
+        if (tab !== 'home') {
+          try {
+            window.history.pushState({ myhelperTab: tab }, '');
+          } catch {
+            // ignore
+          }
         }
       }
       return tab;
@@ -232,8 +240,13 @@ export default function App() {
         setLaunchedAi(null);
         return;
       }
-      if (activeTab !== 'home') {
+      if (activeTab !== 'home' && activeTab !== 'myapps') {
+        tabScrollRef.current[activeTab] = window.scrollY;
         setActiveTabState('home');
+        const homeY = tabScrollRef.current.home ?? 0;
+        requestAnimationFrame(() => {
+          window.scrollTo({ top: homeY, behavior: 'instant' as ScrollBehavior });
+        });
         try {
           sessionStorage.setItem('myhelper_active_tab', 'home');
         } catch {

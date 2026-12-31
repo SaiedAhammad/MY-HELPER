@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Bookmark, Copy, Search, Volume2, X } from 'lucide-react';
+import { ArrowLeft, Bookmark, Check, Copy, MoreVertical, Search, Volume2, X } from 'lucide-react';
 
 type DictMode = 'en_bn' | 'ar_bn' | 'bn_bn';
 
@@ -49,6 +49,8 @@ export const DictionaryPanel: React.FC<DictionaryPanelProps> = ({
   const [cat, setCat] = useState('all');
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(120);
+  const [showFavOnly, setShowFavOnly] = useState(false);
+  const [showModeMenu, setShowModeMenu] = useState(false);
   const [saved, setSaved] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem('myhelper_dict_bookmarks') || '[]');
@@ -108,18 +110,22 @@ export const DictionaryPanel: React.FC<DictionaryPanelProps> = ({
   }, [raw]);
 
   const modeList = allByMode[mode];
+  const baseList = useMemo(
+    () => (showFavOnly ? modeList.filter((item) => saved.includes(item.id)) : modeList),
+    [modeList, saved, showFavOnly]
+  );
 
   const catCounts = useMemo(() => {
-    const m: Record<string, number> = { all: modeList.length };
-    for (const item of modeList) {
+    const m: Record<string, number> = { all: baseList.length };
+    for (const item of baseList) {
       m[item.cat] = (m[item.cat] ?? 0) + 1;
     }
     return m;
-  }, [modeList]);
+  }, [baseList]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return modeList.filter((item) => {
+    return baseList.filter((item) => {
       if (cat !== 'all' && item.cat !== cat) return false;
       if (!q) return true;
       return (
@@ -128,7 +134,7 @@ export const DictionaryPanel: React.FC<DictionaryPanelProps> = ({
         item.sub.toLowerCase().includes(q)
       );
     });
-  }, [modeList, cat, query]);
+  }, [baseList, cat, query]);
 
   const toggleSave = (id: string) => {
     setSaved((prev) => {
@@ -150,50 +156,92 @@ export const DictionaryPanel: React.FC<DictionaryPanelProps> = ({
     window.speechSynthesis.speak(u);
   };
 
+  const activeModeLabel =
+    mode === 'ar_bn'
+      ? `عربي → বাংলা (${allByMode.ar_bn.length})`
+      : mode === 'bn_bn'
+      ? `বাংলা → বাংলা (${allByMode.bn_bn.length})`
+      : `EN → বাংলা (${allByMode.en_bn.length})`;
+
   return (
     <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-36 animate-page-enter">
-      <header className="flex items-center gap-3 mb-4">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Back"
-          className="w-11 h-11 rounded-2xl app-card border flex items-center justify-center soft-3d-card cursor-pointer helper-press shrink-0"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </button>
-        <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight truncate">
-            {isBangla ? 'ডিকশনারি' : 'Dictionary'}
-          </h1>
-          <p className="text-[11px] app-muted truncate">
-            {loading
-              ? isBangla ? 'লোড হচ্ছে…' : 'Loading…'
-              : `${filtered.length} / ${modeList.length} ${isBangla ? 'শব্দ' : 'words'}`}
-          </p>
+      <header className="flex items-center justify-between gap-3 mb-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Back"
+            className="w-11 h-11 rounded-2xl app-card border flex items-center justify-center soft-3d-card cursor-pointer helper-press shrink-0"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight truncate">
+              {isBangla ? 'ডিকশনারি' : 'Dictionary'}
+            </h1>
+            <p className="text-[11px] app-accent-text font-semibold truncate">
+              {loading
+                ? isBangla ? 'লোড হচ্ছে…' : 'Loading…'
+                : `${activeModeLabel} · ${filtered.length} ${isBangla ? 'শব্দ' : 'words'}`}
+            </p>
+          </div>
+        </div>
+
+        {/* 3-dot language switcher menu */}
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowModeMenu((v) => !v)}
+            aria-label="Language options"
+            className="w-11 h-11 rounded-2xl app-card border flex items-center justify-center soft-3d-card cursor-pointer helper-press"
+          >
+            <MoreVertical className="w-5 h-5" />
+          </button>
+          {showModeMenu && (
+            <>
+              <div className="fixed inset-0 z-30" onClick={() => setShowModeMenu(false)} />
+              <div className="absolute right-0 mt-2 w-56 z-40 rounded-2xl app-card border shadow-2xl overflow-hidden py-1.5">
+                {([
+                  { id: 'en_bn', label: `EN → বাংলা (${allByMode.en_bn.length})` },
+                  { id: 'ar_bn', label: `عربي → বাংলা (${allByMode.ar_bn.length})` },
+                  { id: 'bn_bn', label: `বাংলা → বাংলা (${allByMode.bn_bn.length})` },
+                ] as { id: DictMode; label: string }[]).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setMode(m.id);
+                      setShowFavOnly(false);
+                      setCat('all');
+                      setLimit(120);
+                      setShowModeMenu(false);
+                      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+                    }}
+                    className="w-full px-4 py-2.5 text-left text-xs font-bold flex items-center justify-between hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                  >
+                    <span>{m.label}</span>
+                    {mode === m.id && !showFavOnly && <Check className="w-4 h-4 app-accent-text" />}
+                  </button>
+                ))}
+                <div className="my-1 border-t border-[var(--app-border)]" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowFavOnly((v) => !v);
+                    setCat('all');
+                    setLimit(120);
+                    setShowModeMenu(false);
+                  }}
+                  className="w-full px-4 py-2.5 text-left text-xs font-bold flex items-center justify-between hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                >
+                  <span>{isBangla ? `সংরক্ষিত শব্দ (${saved.length})` : `Saved words (${saved.length})`}</span>
+                  {showFavOnly && <Check className="w-4 h-4 app-accent-text" />}
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </header>
-
-      {/* Mode chips */}
-      <div className="flex gap-2 overflow-x-auto pb-2">
-        {([
-          { id: 'en_bn', label: `EN → বাংলা (${allByMode.en_bn.length})` },
-          { id: 'ar_bn', label: `عربي → বাংলা (${allByMode.ar_bn.length})` },
-          { id: 'bn_bn', label: `বাংলা → বাংলা (${allByMode.bn_bn.length})` },
-        ] as { id: DictMode; label: string }[]).map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            onClick={() => { setMode(m.id); setCat('all'); setLimit(120); }}
-            className={`px-3.5 py-2 rounded-2xl text-xs font-bold whitespace-nowrap cursor-pointer border transition-colors ${
-              mode === m.id
-                ? 'bg-[#147D83] dark:bg-[#7FF0E8] text-white dark:text-black border-transparent'
-                : 'app-card border-[var(--app-border)]'
-            }`}
-          >
-            {m.label}
-          </button>
-        ))}
-      </div>
 
       {/* Category chips */}
       <div className="flex gap-1.5 overflow-x-auto pb-3">
@@ -204,7 +252,11 @@ export const DictionaryPanel: React.FC<DictionaryPanelProps> = ({
             <button
               key={c.id}
               type="button"
-              onClick={() => { setCat(c.id); setLimit(120); }}
+              onClick={() => {
+                setCat(c.id);
+                setLimit(120);
+                window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+              }}
               className={`px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap cursor-pointer border ${
                 cat === c.id
                   ? 'app-accent-soft border-[#147D83]/40 dark:border-[#7FF0E8]/40'
@@ -240,6 +292,13 @@ export const DictionaryPanel: React.FC<DictionaryPanelProps> = ({
 
       {/* Word list */}
       <div className="space-y-2.5">
+        {!loading && filtered.length === 0 && (
+          <div className="rounded-2xl app-card border p-6 text-center text-sm app-muted">
+            {showFavOnly
+              ? isBangla ? 'এই ক্যাটাগরিতে কোনো সংরক্ষিত শব্দ নেই।' : 'No saved words in this category.'
+              : isBangla ? 'কোনো শব্দ পাওয়া যায়নি। অন্য শব্দ লিখে খুঁজুন।' : 'No matching words found.'}
+          </div>
+        )}
         {filtered.slice(0, limit).map((item) => (
           <div key={item.id} className="rounded-2xl app-card border p-3.5 space-y-1.5">
             <div className="flex items-start justify-between gap-2">

@@ -108,6 +108,16 @@ class MyHelperInputMethodService : InputMethodService() {
     private var optionShortcut: KeyAction? = null
     private var optionSelectedIdx = -1
     private var optionOriginX = 0f
+    private var optionOriginY = 0f
+    private val banglaRegular by lazy {
+        runCatching { Typeface.createFromAsset(assets, "fonts/NotoSansBengali-Regular.ttf") }
+            .getOrDefault(Typeface.DEFAULT)
+    }
+    private val banglaBold by lazy {
+        runCatching { Typeface.createFromAsset(assets, "fonts/NotoSansBengali-Bold.ttf") }
+            .getOrDefault(Typeface.DEFAULT_BOLD)
+    }
+    private fun containsBangla(s: String): Boolean = s.any { it.code in 0x0980..0x09FF }
 
     private var spaceDownX = 0f
     private var spaceLastCursorX = 0f
@@ -116,6 +126,8 @@ class MyHelperInputMethodService : InputMethodService() {
 
     private var currentImeAction: Int = EditorInfo.IME_ACTION_DONE
     private var lastNavBarBottomPx: Int = 0
+    private var dockedPaddingTarget: View? = null
+    private var lastAppliedFloatingState: Boolean? = null
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
         runCatching {
@@ -153,11 +165,11 @@ class MyHelperInputMethodService : InputMethodService() {
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onCreateInputView(): View {
-        lastAppliedPrefsVersion = prefs.versionBump
+        lastAppliedPrefsVersion = runCatching { prefs.versionBump }.getOrDefault(0)
         val root = FrameLayout(this).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
             )
             clipChildren = false
             clipToPadding = false
@@ -167,37 +179,52 @@ class MyHelperInputMethodService : InputMethodService() {
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
             if (nav != lastNavBarBottomPx) {
                 lastNavBarBottomPx = nav
-                if (prefs.layoutMode != KeyboardLayoutMode.FLOATING) {
-                    rebuildShell()
-                }
+                // Never tear down / rebuild the view tree synchronously inside onApplyWindowInsets.
+                root.post { applyDockedBottomPadding() }
             }
             insets
         }
         rootFrame = root
-        rebuildShell()
+        runCatching { rebuildShell() }.onFailure {
+            // Auto-recover to safe docked mode if a saved layout/background caused a failure
+            runCatching {
+                prefs.layoutMode = KeyboardLayoutMode.NORMAL
+                prefs.customBgPath = ""
+                rebuildShell()
+            }
+        }
         return root
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        instanceRef = WeakReference(this)
-        currentImeAction = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
-        if (prefs.versionBump != lastAppliedPrefsVersion) {
-            lastAppliedPrefsVersion = prefs.versionBump
-            dictEngine.refreshLearned()
+        runCatching {
+            instanceRef = WeakReference(this)
+            currentImeAction = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
+            if (prefs.versionBump != lastAppliedPrefsVersion) {
+                lastAppliedPrefsVersion = prefs.versionBump
+                dictEngine.refreshLearned()
+            }
+            val inputType = info?.inputType ?: 0
+            if ((inputType and android.text.InputType.TYPE_MASK_CLASS) == android.text.InputType.TYPE_CLASS_NUMBER ||
+                (inputType and android.text.InputType.TYPE_MASK_CLASS) == android.text.InputType.TYPE_CLASS_PHONE
+            ) {
+                page = KbdPage.NUMPAD
+            } else if (!restarting) {
+                page = KbdPage.ALPHA
+            }
+            panel = KbdPanel.KEYS
+            selectMode = false
+            rebuildShell()
+            flushPendingVoiceText()
+        }.onFailure {
+            runCatching {
+                prefs.layoutMode = KeyboardLayoutMode.NORMAL
+                panel = KbdPanel.KEYS
+                page = KbdPage.ALPHA
+                rebuildShell()
+            }
         }
-        val inputType = info?.inputType ?: 0
-        if ((inputType and android.text.InputType.TYPE_MASK_CLASS) == android.text.InputType.TYPE_CLASS_NUMBER ||
-            (inputType and android.text.InputType.TYPE_MASK_CLASS) == android.text.InputType.TYPE_CLASS_PHONE
-        ) {
-            page = KbdPage.NUMPAD
-        } else if (!restarting) {
-            page = KbdPage.ALPHA
-        }
-        panel = KbdPanel.KEYS
-        selectMode = false
-        rebuildShell()
-        flushPendingVoiceText()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -215,21 +242,27 @@ class MyHelperInputMethodService : InputMethodService() {
      */
     override fun onComputeInsets(outInsets: Insets) {
         val root = rootFrame
-        if (prefs.layoutMode == KeyboardLayoutMode.FLOATING && root != null && floatingCardView != null) {
-            val card = floatingCardView!!
-            val winLoc = IntArray(2)
-            card.getLocationInWindow(winLoc)
-            val rect = Rect(
-                winLoc[0],
-                winLoc[1],
-                winLoc[0] + card.width,
-                winLoc[1] + card.height
-            )
-            outInsets.contentTopInsets = root.height
-            outInsets.visibleTopInsets = root.height
-            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
-            outInsets.touchableRegion.set(rect)
-            return
+        val card = floatingCardView
+        if (prefs.layoutMode == KeyboardLayoutMode.FLOATING &&
+            root != null && card != null &&
+            root.height > 0 && card.width > 0 && card.height > 0
+        ) {
+            val handled = runCatching {
+                val winLoc = IntArray(2)
+                card.getLocationInWindow(winLoc)
+                val rect = Rect(
+                    winLoc[0],
+                    winLoc[1],
+                    winLoc[0] + card.width,
+                    winLoc[1] + card.height
+                )
+                outInsets.contentTopInsets = root.height
+                outInsets.visibleTopInsets = root.height
+                outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+                outInsets.touchableRegion.set(rect)
+                true
+            }.getOrDefault(false)
+            if (handled) return
         }
         super.onComputeInsets(outInsets)
     }
@@ -264,23 +297,49 @@ class MyHelperInputMethodService : InputMethodService() {
 
     private fun currentTheme(): KeyboardThemeSpec = KeyboardThemes.byId(prefs.themeId)
 
+    private fun applyDockedBottomPadding() {
+        val target = dockedPaddingTarget ?: return
+        if (prefs.layoutMode == KeyboardLayoutMode.FLOATING) return
+        val navBottom = effectiveBottomInsetPx() + dp(12)
+        target.setPadding(target.paddingLeft, target.paddingTop, target.paddingRight, navBottom)
+    }
+
     private fun rebuildShell() {
         val root = rootFrame ?: return
         dismissKeyPopup()
         dismissOptionPopup()
         root.removeAllViews()
         floatingCardView = null
+        dockedPaddingTarget = null
 
         val theme = currentTheme()
         val mode = prefs.layoutMode
         val isFloating = mode == KeyboardLayoutMode.FLOATING
-        val screenW = resources.displayMetrics.widthPixels
-        val screenH = resources.displayMetrics.heightPixels
+        val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(320)
+        val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(480)
 
-        // In Floating mode, let the root window span full screen height transparently
-        val rootH = if (isFloating) screenH else ViewGroup.LayoutParams.WRAP_CONTENT
-        root.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rootH)
-        window?.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, rootH)
+        // Always use FrameLayout.LayoutParams because InputMethodService's mInputFrame is a FrameLayout.
+        val rootH = if (isFloating) screenH else FrameLayout.LayoutParams.WRAP_CONTENT
+        val existingLp = root.layoutParams
+        if (existingLp is FrameLayout.LayoutParams) {
+            if (existingLp.height != rootH || existingLp.width != FrameLayout.LayoutParams.MATCH_PARENT) {
+                existingLp.width = FrameLayout.LayoutParams.MATCH_PARENT
+                existingLp.height = rootH
+                root.layoutParams = existingLp
+            }
+        } else {
+            root.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, rootH)
+        }
+        if (lastAppliedFloatingState != isFloating) {
+            lastAppliedFloatingState = isFloating
+            if (isFloating) {
+                root.post {
+                    runCatching {
+                        window?.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, screenH)
+                    }
+                }
+            }
+        }
         root.setBackgroundColor(if (isFloating) Color.TRANSPARENT else theme.bg)
 
         // Outer keyboard container
@@ -355,9 +414,11 @@ class MyHelperInputMethodService : InputMethodService() {
                     row.addView(card, kbdLp)
                 }
                 root.addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+                dockedPaddingTarget = row
             } else {
                 card.setPadding(dp(3), dp(2), dp(3), navBottom)
                 root.addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+                dockedPaddingTarget = card
             }
         }
 
@@ -388,7 +449,15 @@ class MyHelperInputMethodService : InputMethodService() {
         if (bgPath.isNotBlank()) {
             val file = File(bgPath)
             if (file.exists()) {
-                val bmp = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+                val bmp = runCatching {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(file.absolutePath, bounds)
+                    var sample = 1
+                    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+                    while (maxDim / sample > 1024) sample *= 2
+                    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                    BitmapFactory.decodeFile(file.absolutePath, opts)
+                }.getOrNull()
                 if (bmp != null) {
                     val bmpDrawable = RoundedBitmapDrawableFactory.create(resources, bmp).apply {
                         gravity = Gravity.FILL
@@ -627,7 +696,11 @@ class MyHelperInputMethodService : InputMethodService() {
                 text = s
                 setTextColor(if (idx == 0) theme.accent else theme.keyText)
                 textSize = 14.5f
-                typeface = if (idx == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                typeface = if (containsBangla(s)) {
+                    if (idx == 0) banglaBold else banglaRegular
+                } else {
+                    if (idx == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                }
                 gravity = Gravity.CENTER
                 setPadding(dp(14), dp(4), dp(14), dp(4))
                 setOnClickListener {
@@ -774,6 +847,9 @@ class MyHelperInputMethodService : InputMethodService() {
                     else -> 21f
                 }
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * prefs.fontScale)
+                if (lang == KeyboardLang.BANGLA_PROBHAT || containsBangla(spec.label)) {
+                    typeface = banglaRegular
+                }
                 if (spec.action == KeyAction.SPACE) alpha = 0.85f
             }
             frame.addView(tv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -785,6 +861,9 @@ class MyHelperInputMethodService : InputMethodService() {
                 text = spec.hint
                 setTextColor(theme.keyHintText)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f * prefs.fontScale.coerceAtMost(1.12f))
+                if (containsBangla(spec.hint)) {
+                    typeface = banglaRegular
+                }
                 includeFontPadding = false
                 setPadding(0, dp(2), dp(3.5f), 0)
             }
@@ -890,6 +969,7 @@ class MyHelperInputMethodService : InputMethodService() {
                         showKeyPopup(v, spec.label, theme)
                     }
                     optionOriginX = ev.rawX
+                    optionOriginY = ev.rawY
                     if (spec.longPressOptions.isNotEmpty() || spec.shortcutAction != null) {
                         mainHandler.postDelayed(longPressRunnable, 230L)
                     }
@@ -897,7 +977,7 @@ class MyHelperInputMethodService : InputMethodService() {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (longPressTriggered && optionOptionViews.isNotEmpty()) {
-                        updateDragOptionSelection(ev.rawX, theme)
+                        updateDragOptionSelection(ev.rawX, ev.rawY, theme)
                     }
                     true
                 }
@@ -999,7 +1079,11 @@ class MyHelperInputMethodService : InputMethodService() {
             val tv = TextView(this).apply {
                 text = opt
                 textSize = if (opt.length > 2) 12.5f else 18f
-                typeface = if (idx == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                typeface = if (containsBangla(opt)) {
+                    if (idx == 0) banglaBold else banglaRegular
+                } else {
+                    if (idx == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                }
                 gravity = Gravity.CENTER
                 setTextColor(if (idx == 0) theme.accentText else theme.keyText)
                 background = GradientDrawable().apply {
@@ -1035,18 +1119,26 @@ class MyHelperInputMethodService : InputMethodService() {
         }
     }
 
-    private fun updateDragOptionSelection(fingerRawX: Float, theme: KeyboardThemeSpec) {
+    private fun updateDragOptionSelection(fingerRawX: Float, fingerRawY: Float, theme: KeyboardThemeSpec) {
         val count = optionOptionViews.size
         if (count <= 1) return
-        val delta = fingerRawX - optionOriginX
-        val stepPx = dpF(42f)
-        val idx = (Math.round(delta / stepPx)).coerceIn(0, count - 1)
+        val dx = fingerRawX - optionOriginX
+        val dyUp = (optionOriginY - fingerRawY).coerceAtLeast(0f)
+        val stepPx = dpF(40f)
+        // Support both horizontal slide AND diagonal/upward drag toward the popup row
+        val effectiveDelta = if (abs(dx) >= dpF(10f)) dx else dyUp * 0.75f
+        val idx = (Math.round(effectiveDelta / stepPx)).coerceIn(0, count - 1)
         if (idx == optionSelectedIdx) return
         optionSelectedIdx = idx
         optionOptionViews.forEachIndexed { i, tv ->
             val sel = i == idx
+            val label = tv.text?.toString().orEmpty()
             tv.setTextColor(if (sel) theme.accentText else theme.keyText)
-            tv.typeface = if (sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            tv.typeface = if (containsBangla(label)) {
+                if (sel) banglaBold else banglaRegular
+            } else {
+                if (sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
             tv.background = GradientDrawable().apply {
                 setColor(if (sel) theme.accent else Color.TRANSPARENT)
                 cornerRadius = dpF(10f)

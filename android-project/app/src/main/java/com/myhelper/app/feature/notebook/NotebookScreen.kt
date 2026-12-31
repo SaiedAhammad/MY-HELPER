@@ -75,6 +75,7 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notes
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
@@ -135,6 +136,7 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.myhelper.app.R
 import com.myhelper.app.core.data.NotebookNoteEntity
+import com.myhelper.app.feature.window.MultiWindowToolActivity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -460,6 +462,15 @@ fun NotebookScreen(
                             }
                         }
                         DropdownMenu(expanded = showCategoryMenu, onDismissRequest = { showCategoryMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(if (isBn) "আলাদা উইন্ডোতে খুলুন" else "Open in separate window") },
+                                leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) },
+                                onClick = {
+                                    showCategoryMenu = false
+                                    MultiWindowToolActivity.open(context, MultiWindowToolActivity.TOOL_NOTES)
+                                }
+                            )
+                            HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.note_tab_notes)) },
                                 leadingIcon = { Icon(Icons.Rounded.Notes, null) },

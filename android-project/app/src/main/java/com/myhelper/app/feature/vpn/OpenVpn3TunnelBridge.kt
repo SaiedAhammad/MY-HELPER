@@ -177,8 +177,8 @@ internal class OpenVpn3TunnelBridge(
 
     fun tunBuilderSetMtu(mtu: Int): Boolean {
         val current = builder ?: return false
-        // Clamp to 1360 to prevent PMTUD blackholes over mobile 4G/LTE GTP-U/CGNAT links
-        val clamped = mtu.coerceIn(1280, 1360)
+        // Clamp to 1320 to prevent PMTUD blackholes over mobile 4G/LTE GTP-U/CGNAT links
+        val clamped = mtu.coerceIn(1280, 1320)
         return runCatching {
             current.setMtu(clamped)
             true

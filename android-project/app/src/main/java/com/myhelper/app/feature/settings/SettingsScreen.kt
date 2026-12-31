@@ -28,7 +28,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -62,6 +64,8 @@ import androidx.core.os.LocaleListCompat
 import coil.compose.AsyncImage
 import com.myhelper.app.BuildConfig
 import com.myhelper.app.R
+import com.myhelper.app.core.data.AppDatabase
+import com.myhelper.app.core.data.FirestoreCloudSync
 import com.myhelper.app.core.data.SettingsDataStore
 import com.myhelper.app.core.data.UserSettings
 import com.myhelper.app.feature.auth.GoogleAuthManager
@@ -83,6 +87,8 @@ fun SettingsScreen(
 
     var signingIn by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
+    var syncingCloud by remember { mutableStateOf(false) }
+    var cloudSyncMessage by remember { mutableStateOf<String?>(null) }
 
     var repoDraft by remember(settings.githubRepo) { mutableStateOf(AppUpdateChecker.resolveRepo(settings.githubRepo)) }
     var releaseInfo by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
@@ -212,6 +218,53 @@ fun SettingsScreen(
                         }
                     }) {
                         Text(stringResource(R.string.sign_out))
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                val isBn = stringResource(R.string.nav_home) == "হোম"
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(
+                            Icons.Rounded.CloudDone,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = cloudSyncMessage ?: if (isBn) "নোট, মাই অ্যাপস ও হিস্ট্রি ক্লাউডে সিঙ্ক হয়" else "Notes, My Apps & history sync to cloud",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(
+                        enabled = !syncingCloud && settings.userRefreshToken.isNotBlank(),
+                        onClick = {
+                            syncingCloud = true
+                            cloudSyncMessage = if (isBn) "সিঙ্ক হচ্ছে..." else "Syncing..."
+                            scope.launch {
+                                val db = AppDatabase.getInstance(context)
+                                val res = FirestoreCloudSync.syncAll(db, settings.userUid, settings.userRefreshToken)
+                                syncingCloud = false
+                                res.onSuccess { s ->
+                                    cloudSyncMessage = if (isBn) {
+                                        "সিঙ্ক সম্পন্ন (নোট: +${s.pulledNotes}, অ্যাপ: +${s.pulledWebApps}, আপলোড: ${s.pushedCount})"
+                                    } else {
+                                        "Synced (+${s.pulledNotes} notes, +${s.pulledWebApps} apps, ↑${s.pushedCount})"
+                                    }
+                                }.onFailure { err ->
+                                    cloudSyncMessage = err.message ?: if (isBn) "সিঙ্ক ব্যর্থ হয়েছে" else "Sync failed"
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (isBn) "সিঙ্ক" else "Sync", fontSize = 11.sp)
                     }
                 }
             } else {

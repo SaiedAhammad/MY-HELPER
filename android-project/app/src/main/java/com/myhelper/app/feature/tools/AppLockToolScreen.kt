@@ -191,6 +191,22 @@ fun AppLockToolContent() {
                     }
                 }
             )
+            if (!hasUsagePerm || !hasOverlayPerm) {
+                Text(
+                    text = if (isBn) {
+                        "টিপস (Android 13+): Usage Access চালু না হলে ফোনের Settings → Apps → My Helper → উপরের ⋮ (৩ ডট) → 'Allow restricted settings' চালু করে আবার চেষ্টা করুন।"
+                    } else {
+                        "Tip (Android 13+): If Usage Access is greyed out, open Settings → Apps → My Helper → ⋮ menu → 'Allow restricted settings', then come back."
+                    },
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+            }
             if (settings.appLockEnabled) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
